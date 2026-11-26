@@ -76,6 +76,11 @@ publish_url() {
   return 1
 }
 
+# Un cloudflared huérfano de una corrida anterior ocupa el puerto de métricas y
+# contesta con un hostname muerto: lo retiramos antes de arrancar el nuevo.
+pkill -f "cloudflared tunnel --url http://127.0.0.1:$AGENT_PORT" 2>/dev/null || true
+sleep 2
+
 "$CLOUDFLARED" tunnel --url "http://127.0.0.1:$AGENT_PORT" \
   --metrics "127.0.0.1:$METRICS_PORT" --no-autoupdate &
 CF_PID=$!
@@ -87,7 +92,12 @@ HOSTNAME=""
 for _ in $(seq 1 40); do
   HOSTNAME="$(curl -sf --max-time 2 "http://127.0.0.1:$METRICS_PORT/quicktunnel" 2>/dev/null \
     | sed -E 's/.*"hostname":"([^"]*)".*/\1/')"
-  [[ -n "$HOSTNAME" && "$HOSTNAME" == *trycloudflare.com ]] && break
+  # Solo vale si el túnel responde de verdad: tras un reinicio, un cloudflared
+  # viejo puede seguir contestando /quicktunnel con su hostname ya muerto.
+  if [[ -n "$HOSTNAME" && "$HOSTNAME" == *trycloudflare.com ]] \
+     && curl -sf --max-time 3 "https://$HOSTNAME/health" >/dev/null 2>&1; then
+    break
+  fi
   HOSTNAME=""
   kill -0 "$CF_PID" 2>/dev/null || { echo "hermes-tunnel: cloudflared murió al arrancar" >&2; exit 1; }
   sleep 1
