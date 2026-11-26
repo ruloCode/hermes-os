@@ -35,13 +35,45 @@ fi
 
 publish_url() {
   local url="$1"
-  curl -sf -X POST "$SUPA_URL/rest/v1/remote_config" \
-    -H "apikey: $SUPA_SECRET" \
-    -H "Authorization: Bearer $SUPA_SECRET" \
-    -H "Content-Type: application/json" \
-    -H "Prefer: resolution=merge-duplicates" \
-    -d "[{\"key\":\"agent_public_url\",\"value\":\"$url\",\"updated_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" \
-    >/dev/null
+  local host="$(echo "$SUPA_URL" | sed -E 's|https?://([^:/]+).*|\1|')"
+  local attempt=1
+  local max_attempts=5
+
+  while [ $attempt -le $max_attempts ]; do
+    if curl -sf -X POST "$SUPA_URL/rest/v1/remote_config" \
+      -H "apikey: $SUPA_SECRET" \
+      -H "Authorization: Bearer $SUPA_SECRET" \
+      -H "Content-Type: application/json" \
+      -H "Prefer: resolution=merge-duplicates" \
+      -d "[{\"key\":\"agent_public_url\",\"value\":\"$url\",\"updated_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" \
+      >/dev/null 2>&1; then
+      return 0
+    fi
+
+    if [ $attempt -lt $max_attempts ]; then
+      # Fallback: resolver host con dig @1.1.1.1
+      local resolved_ip=$(dig +short @1.1.1.1 "$host" A 2>/dev/null | head -1)
+      if [ -n "$resolved_ip" ]; then
+        if curl -sf -X POST "$SUPA_URL/rest/v1/remote_config" \
+          --resolve "$host:443:$resolved_ip" \
+          -H "apikey: $SUPA_SECRET" \
+          -H "Authorization: Bearer $SUPA_SECRET" \
+          -H "Content-Type: application/json" \
+          -H "Prefer: resolution=merge-duplicates" \
+          -d "[{\"key\":\"agent_public_url\",\"value\":\"$url\",\"updated_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}]" \
+          >/dev/null 2>&1; then
+          return 0
+        fi
+      fi
+
+      echo "hermes-tunnel: reintentando publicar URL (intento $attempt/$max_attempts)..." >&2
+      sleep 5
+    fi
+
+    attempt=$((attempt + 1))
+  done
+
+  return 1
 }
 
 "$CLOUDFLARED" tunnel --url "http://127.0.0.1:$AGENT_PORT" \
