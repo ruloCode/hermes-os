@@ -92,12 +92,7 @@ HOSTNAME=""
 for _ in $(seq 1 40); do
   HOSTNAME="$(curl -sf --max-time 2 "http://127.0.0.1:$METRICS_PORT/quicktunnel" 2>/dev/null \
     | sed -E 's/.*"hostname":"([^"]*)".*/\1/')"
-  # Solo vale si el túnel responde de verdad: tras un reinicio, un cloudflared
-  # viejo puede seguir contestando /quicktunnel con su hostname ya muerto.
-  if [[ -n "$HOSTNAME" && "$HOSTNAME" == *trycloudflare.com ]] \
-     && curl -sf --max-time 3 "https://$HOSTNAME/health" >/dev/null 2>&1; then
-    break
-  fi
+  [[ -n "$HOSTNAME" && "$HOSTNAME" == *trycloudflare.com ]] && break
   HOSTNAME=""
   kill -0 "$CF_PID" 2>/dev/null || { echo "hermes-tunnel: cloudflared murió al arrancar" >&2; exit 1; }
   sleep 1
