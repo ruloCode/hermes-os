@@ -60,6 +60,7 @@ export const FEATURES = {
   // ── Juntas ────────────────────────────────────────────────────────────
   "meetings.ingest": { tier: "deep", effort: "medium", label: "Acta de junta" },
   "meetings.strategic": { tier: "balanced", thinking: "off", legacyEnv: ["HERMES_COPILOT_DEEP_MODEL"], label: "Junta: loop estratégico" },
+  "meetings.project": { tier: "balanced", thinking: "off", legacyEnv: ["HERMES_MEETING_PROJECT_MODEL"], label: "Juntas: ubicar una grabación sin proyecto" },
   "meetings.prep": { tier: "balanced", thinking: "off", label: "Preparación de junta" },
   "copilot.fast": { tier: "fast", thinking: "off", legacyEnv: ["HERMES_COPILOT_MODEL"], label: "Junta: capa rápida" },
   "copilot.polish": { tier: "fast", thinking: "off", legacyEnv: ["HERMES_COPILOT_MODEL"], label: "Junta: «dilo más claro»" },

@@ -10,7 +10,8 @@
  * junta va a `sin-proyecto` (una carpeta del vault que no es un proyecto) y se
  * mueve después: ubicarla mal en silencio es peor que dejarla en la bandeja.
  */
-import { query, tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import { tool, createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
+import { trackedQuery } from "../agent/tracked-query.js";
 import { z } from "zod";
 import { UNASSIGNED_PROJECT, textKey, type ProjectStatus } from "@hermes/shared";
 import { childEnv } from "../agent/child-env.js";
@@ -28,7 +29,6 @@ export interface ProjectPick {
   reason: string;
 }
 
-const MODEL = process.env.HERMES_MEETING_PROJECT_MODEL || "sonnet";
 
 /** Proyectos que se ofrecen: los archivados no reciben juntas nuevas. */
 export function candidateProjects(projects: ProjectStatus[]): ProjectStatus[] {
@@ -114,12 +114,11 @@ export async function inferProject(
     },
   );
   try {
-    const q = query({
+    const q = trackedQuery("meetings.project", {
       prompt: `Transcripción (muestra):\n"""\n${transcriptSample(transcript)}\n"""\n\nLlama a pick_project.`,
       options: {
         cwd: env.VAULT_PATH || process.cwd(),
         systemPrompt: buildPrompt(projects, opts.recentBySlug ?? new Map()),
-        model: MODEL,
         maxTurns: 4,
         settingSources: [],
         mcpServers: { pick: createSdkMcpServer({ name: "pick", version: "0.1.0", tools: [pickTool] }) },
