@@ -28,6 +28,99 @@ Agent server (apps/agent, Hono :8650) ── Claude Agent SDK ── spawnea el 
         └─ Integraciones opcionales: Linear · Google Calendar · AssemblyAI · OpenMontage · Kasa
 ```
 
+## Empieza aquí (guía paso a paso, también para tu agente)
+
+Esta sección es la ruta corta de cero a un dashboard funcionando. Si le pasas este README a tu propio agente (Claude Code), que lo siga en orden: cada paso dice cómo comprobar que quedó bien antes de seguir.
+
+**Qué necesitas antes de empezar**
+
+1. Una cuenta de Claude con suscripción (Pro, Max o Team) y **Claude Code instalado y logueado**: `claude --version` debe dar ≥ 2.1.247; si no, corre `claude` y escribe `/login`.
+2. Node 22+ y pnpm 10+.
+3. Un proyecto gratis en [supabase.com](https://supabase.com) (guarda la URL, la anon key y la service role key).
+4. Opcional: ffmpeg (para reuniones y el Estudio) y ripgrep (`rg`).
+
+> ⚠️ **No exportes `ANTHROPIC_API_KEY`.** Hermes no la usa: si existe en el entorno, el CLI de Claude la prefiere y cobra por API en lugar de usar tu suscripción. Si la tienes en tu shell, quítala antes de arrancar (`unset ANTHROPIC_API_KEY`).
+
+**Paso 1 — Clona e instala**
+
+```bash
+git clone https://github.com/ruloCode/hermes-os.git ~/dev/hermes-os
+cd ~/dev/hermes-os
+pnpm install                 # o ./hermes setup, que además configura la voz si ya tienes ElevenLabs
+cp .env.example .env
+```
+
+**Paso 2 — Crea la base de datos en Supabase**
+
+Aplica **todas** las migraciones de `supabase/migrations/` en orden numérico, de la 001 a la 026. Dos formas:
+
+- Con CLI: `supabase login && supabase link --project-ref <tu-ref> && supabase db push`
+- Sin CLI: abre el SQL Editor de tu proyecto y pega cada `.sql` en orden.
+
+Comprobación: en las tablas de Supabase deben existir, entre otras, `memories`, `tasks`, `meetings` y `agent_presence`.
+
+**Paso 3 — Completa el `.env` mínimo**
+
+Edita `.env` en la raíz del repo. Solo estas variables son obligatorias; el resto es opcional y cada feature que falte se apaga sola con un mensaje:
+
+```
+HERMES_OWNER_NAME=<tu nombre, p. ej. Ana>
+NEXT_PUBLIC_HERMES_OWNER_NAME=<el mismo nombre>
+MACHINE_NAME=<un nombre único para esta máquina, p. ej. portatil-ana>
+HERMES_API_KEY=<genera una con: openssl rand -hex 24>
+NEXT_PUBLIC_SUPABASE_URL=<URL de tu proyecto>
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key>
+SUPABASE_SERVICE_ROLE_KEY=<service role key>
+VAULT_PATH=<opcional: ruta a un vault de Obsidian; vacío = sin vault>
+```
+
+Reglas: el `.env` nunca se commitea; `HERMES_OWNER_NAME` es la única forma de decir quién eres (no hay nombres propios en el código).
+
+**Paso 4 — (Recomendado) Define tu persona**
+
+```bash
+mkdir -p ~/.hermes-os
+cp docs/SOUL.example.md ~/.hermes-os/SOUL.md
+```
+
+Reescribe `SOUL.md` en primera persona: quién eres, cómo quieres que te hable Hermes. Vive fuera del repo a propósito.
+
+**Paso 5 — Arranca y verifica**
+
+```bash
+./hermes doctor              # requisitos, puertos y salud: revisa los ✗ antes de seguir
+./hermes                     # web en http://localhost:31415 y agente en :8650
+```
+
+En otra terminal, prueba que el agente responde con tu suscripción (misma ruta que usa el dashboard):
+
+```bash
+KEY=$(grep "^HERMES_API_KEY=" .env | cut -d= -f2-)
+curl -s -N -X POST localhost:8650/v1/chat/completions \
+  -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
+  -d '{"messages":[{"role":"user","content":"Di hola en una frase"}],"stream":true}'
+```
+
+Debe llegar un flujo SSE con texto. Si sale un error de autenticación, revisa que `HERMES_API_KEY` en `.env` no tenga espacios ni comillas. Si sale un error sobre el login, corre `claude` y `/login` de nuevo.
+
+Abre `http://localhost:31415`: ahí está el dashboard.
+
+**Qué puede fallar y cómo se arregla**
+
+| Síntoma | Causa probable | Qué hacer |
+|---|---|---|
+| El agente responde con cobro por API o error de créditos | `ANTHROPIC_API_KEY` en el entorno | `unset ANTHROPIC_API_KEY` y reinicia con `./hermes stop && ./hermes` |
+| `401` en el curl | `HERMES_API_KEY` mal copiada | Copia el valor exacto de `.env` |
+| El dashboard carga pero no hay datos | Migraciones incompletas | Aplica de nuevo las que falten (001 → 026) |
+| Puertos ocupados | Otro proceso | `./hermes stop` y vuelve a correr `./hermes` |
+| Gestos, luces, Chrome por AppleScript o ventanas no hacen nada | Son features de macOS | Es esperado fuera de macOS; no afectan al chat ni al dashboard |
+
+**Qué no necesitas para empezar**
+
+Voz (ElevenLabs), reuniones (AssemblyAI), Linear, Google Calendar, Upwork, la app móvil, el túnel y la Oficina 3D son todas opcionales. Se activan agregando sus claves al `.env`; mientras no estén, la parte del dashboard que dependen muestra el motivo en vez de fallar.
+
+**Cuando algo no cuadre**, corre `./hermes doctor` y mira los logs en `~/.hermes-os/logs/`. Para desarrollo, `pnpm typecheck` y `pnpm test` deben pasar antes de cualquier cambio.
+
 ## Mira un agente por dentro: la Oficina
 
 <p align="center">
@@ -123,7 +216,7 @@ apps/web        Next.js 15 — dashboard (shell único, providers, design system
 apps/agent      Hono — agente (Agent SDK, tools MCP, guardrails, jobs, rutas /v1 /tasks /meetings /content …)
 packages/shared Tipos y lógica compartida (contrato Hermes, etapas de contenido, beats de guion)
 mobile/         App Expo (Android): chat, grabación de juntas a prueba de red, tablero Linear
-supabase/       Migraciones (001 → 025)
+supabase/       Migraciones (001 → 026)
 docs/           Guías: oficina de agentes, aprendizaje y tareas, multi-máquina, flujo de contenido, SOUL.example.md
 scripts/        Servicios (launchd, túnel), demos de la Oficina y utilidades
 hermes          Lanzador: dev · install · uninstall · doctor · stop · typecheck
