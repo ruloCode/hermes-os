@@ -8,7 +8,7 @@
  *
  * Estados:
  * - `done`    → la ingesta en vivo creó `meetingId`.
- * - `pending` → la ingesta falló y el snapshot quedó para el recover del boot.
+ * - `pending` → la ingesta falló y el snapshot quedó para el recover (job y boot).
  * - `error`   → terminó sin acta (junta muy corta, abandonada).
  * Además guarda `completionJobId`: el job que completó la sesión con el archivo
  * del teléfono (dos subidas distintas de la misma sesión no hacen dos juntas).
@@ -87,6 +87,8 @@ export async function recordLiveOutcome(
   try {
     await mutate((idx) => {
       idx[id] = { ...idx[id], ...entry, at: new Date().toISOString() };
+      // El acta salió: el error de un intento anterior ya no describe nada.
+      if (entry.status === "done" && entry.error === undefined) delete idx[id].error;
     });
   } catch (err) {
     console.error("[live] índice de sesiones:", String(err).slice(0, 160));

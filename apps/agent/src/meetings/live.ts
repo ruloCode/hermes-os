@@ -80,6 +80,7 @@ import {
 import { getLiveSttProvider, type LiveSttConnection, type NormalizedTurn } from "./live-stt.js";
 import { clientsChanged, LiveClientSet, type LiveClientInfo } from "./live-clients.js";
 import { recordLiveOutcome } from "./live-index.js";
+import { isPlanLimitError, liveFailureMessage, recoverable } from "./live-recovery.js";
 import { OWNER, soulSection } from "../owner.js";
 import {
   loadMeetingContext,
@@ -1472,9 +1473,10 @@ async function ingestSession(s: LiveSession): Promise<void> {
     notifyMac("junta en vivo", `✅ ${meeting.title}: ${meeting.actionables.length} accionables`);
     cleanupSession(s, { keepSnapshotFile: false });
   } catch (err) {
-    // El snapshot queda en disco: recoverOrphanLiveMeetings() reintenta al
-    // próximo boot en vez de perder la junta.
-    failSession(s, `la ingesta falló: ${String(err).slice(0, 200)}`, { keepSnapshotFile: true });
+    // El snapshot queda en disco: recoverOrphanLiveMeetings() lo reintenta
+    // (job cada 15 min y al boot) en vez de perder la junta.
+    console.error(`[live] ingesta ${s.id}:`, String(err).slice(0, 300));
+    failSession(s, liveFailureMessage(err, "junta"), { keepSnapshotFile: true });
     notifyMac("junta en vivo", `❌ falló: ${String(err).slice(0, 80)}`);
   }
 }
@@ -1514,9 +1516,8 @@ async function ingestClassSession(s: LiveSession): Promise<void> {
     notifyMac("clase de inglés", `✅ guardada: ${session.errors.length} correcciones al reporte`);
     cleanupSession(s, { keepSnapshotFile: false });
   } catch (err) {
-    failSession(s, `no se pudo guardar la clase: ${String(err).slice(0, 200)}`, {
-      keepSnapshotFile: true,
-    });
+    console.error(`[live] clase ${s.id}:`, String(err).slice(0, 300));
+    failSession(s, liveFailureMessage(err, "clase"), { keepSnapshotFile: true });
     notifyMac("clase de inglés", `❌ falló: ${String(err).slice(0, 80)}`);
   }
 }
@@ -1612,13 +1613,38 @@ async function deleteSnapshot(
   }
 }
 
+export interface LiveRecoverResult {
+  /** Actas (o reportes de clase) que salieron en esta pasada. */
+  recovered: number;
+  /** Snapshots que siguen esperando (falló otra vez o ya agotó sus intentos). */
+  pending: number;
+}
+
+// Una pasada a la vez: el boot y el job no ingieren el mismo snapshot dos veces.
+let recovering = false;
+// Fallos CON trabajo por sesión. En memoria: un reinicio da intentos nuevos.
+const recoverFailures = new Map<string, number>();
+
 /**
- * Al boot: ingesta las juntas que un reinicio del agente dejó huérfanas
- * (el .live-*.json es lo último que se supo de ellas). Con menos de 400
- * chars no hay nada que resumir y el dotfile solo se limpia.
+ * Ingesta las juntas cuyo acta no salió: las que un reinicio dejó huérfanas y
+ * las que fallaron al cerrar (límite del plan, error del análisis). El
+ * .live-*.json es lo último que se supo de ellas. Corre al boot y en el job
+ * `live-recover`; NUNCA toca el snapshot de una sesión viva en memoria. Con
+ * menos de 400 chars no hay nada que resumir y el dotfile solo se limpia.
  */
-export async function recoverOrphanLiveMeetings(): Promise<void> {
-  if (!env.VAULT_PATH) return;
+export async function recoverOrphanLiveMeetings(): Promise<LiveRecoverResult> {
+  const out: LiveRecoverResult = { recovered: 0, pending: 0 };
+  if (!env.VAULT_PATH || recovering) return out;
+  recovering = true;
+  try {
+    await recoverPass(out);
+  } finally {
+    recovering = false;
+  }
+  return out;
+}
+
+async function recoverPass(out: LiveRecoverResult): Promise<void> {
   let slugs: string[] = [];
   try {
     slugs = (await readdir(join(env.VAULT_PATH, "projects"), { withFileTypes: true }))
@@ -1637,10 +1663,20 @@ export async function recoverOrphanLiveMeetings(): Promise<void> {
     }
     for (const f of files) {
       const path = join(dir, f);
+      const id = f.slice(".live-".length, -".json".length);
+      const memoryStatus = sessions.get(id)?.status;
+      if (!recoverable({ memoryStatus, failures: recoverFailures.get(id) ?? 0 })) {
+        // Viva en memoria = no es huérfana; la que agotó intentos sigue pendiente.
+        if (!memoryStatus || memoryStatus === "error") out.pending++;
+        continue;
+      }
+      let recoveredTitle: string | null = null;
+      let isClassSnap = false;
       try {
         const snap = JSON.parse(await readFile(path, "utf8")) as LiveMeetingSnapshot & {
           sttName?: string;
         };
+        isClassSnap = snap.coachMode === CLASS_COACH_MODE;
         if (snap.status !== "done" && snap.coachMode === CLASS_COACH_MODE) {
           // Clase interrumpida: al pipeline de inglés, igual que un cierre normal.
           const segs = snap.segments ?? [];
@@ -1656,6 +1692,7 @@ export async function recoverOrphanLiveMeetings(): Promise<void> {
               selfSpeaker: snap.selfSpeaker,
               suggestions: snap.suggestions ?? [],
             });
+            recoveredTitle = "clase de inglés";
             await recordLiveOutcome(snap.id, {
               status: "done",
               meetingId: `english-${english.id}`,
@@ -1681,10 +1718,16 @@ export async function recoverOrphanLiveMeetings(): Promise<void> {
               detail: `♻️ recuperando junta interrumpida: ${slug}`,
             });
             const maxEndMs = (snap.segments ?? []).reduce((m, seg) => Math.max(m, seg.endMs), 0);
+            // El acta lleva la hora en que TERMINÓ la junta, no la del reintento
+            // (que puede ser horas después: límite del plan, reinicio).
+            const endedAt = Date.parse(snap.startedAt) + maxEndMs;
             const meeting = await ingestMeeting({
               project: snap.project || slug,
               transcript,
-              title: `${snap.title ?? "Junta en vivo"} (interrumpida)`,
+              // Sin título del dueño lo escribe el modelo: un título fijo aquí
+              // ("Junta en vivo (interrumpida)") le ganaba al del análisis.
+              title: snap.title,
+              fecha: Number.isFinite(endedAt) ? new Date(endedAt) : undefined,
               source: "live",
               sttProvider: snap.sttName ?? null,
               durationSec: maxEndMs ? Math.round(maxEndMs / 1000) : null,
@@ -1700,6 +1743,7 @@ export async function recoverOrphanLiveMeetings(): Promise<void> {
                 : null,
               client: snap.client ?? "web",
             });
+            recoveredTitle = meeting.title;
             await recordLiveOutcome(snap.id, {
               status: "done",
               meetingId: meeting.id,
@@ -1718,8 +1762,21 @@ export async function recoverOrphanLiveMeetings(): Promise<void> {
           }
         }
         await unlink(path); // si la ingesta lanzó, el dotfile queda para reintentar
+        recoverFailures.delete(id);
+        if (recoveredTitle) {
+          out.recovered++;
+          console.log(`[live] recuperada ${id}: ${recoveredTitle}`);
+          notifyMac("junta en vivo", `✅ acta recuperada: ${recoveredTitle}`);
+        }
       } catch (err) {
         console.error(`[live] recover ${f}:`, String(err).slice(0, 200));
+        out.pending++;
+        // El límite del plan no gasta intentos: no hubo trabajo que repetir.
+        if (!isPlanLimitError(err)) recoverFailures.set(id, (recoverFailures.get(id) ?? 0) + 1);
+        void recordLiveOutcome(id, {
+          status: "pending",
+          error: liveFailureMessage(err, isClassSnap ? "clase" : "junta"),
+        });
       }
     }
   }

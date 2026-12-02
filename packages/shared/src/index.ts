@@ -56,6 +56,7 @@ export * from "./growth.js";
 export * from "./brand.js";
 export * from "./english-plan.js";
 export * from "./lens.js";
+export * from "./meeting-outcomes.js";
 export * from "./dojo.js";
 export * from "./dojo-catalog.js";
 export * from "./vision.js";

@@ -5,7 +5,7 @@
  * accesible desde otra Mac. Reusa el parser del vault y el patrón idempotente
  * (local_key sha1) del historial de conversaciones.
  */
-import { readFile, readdir, writeFile, mkdir } from "node:fs/promises";
+import { readFile, readdir, writeFile, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import matter from "gray-matter";
@@ -15,8 +15,15 @@ import type {
   Meeting,
   MeetingActionable,
   MeetingCoach,
+  MeetingOutcomes,
   MeetingSource,
   MeetingSummary,
+} from "@hermes/shared";
+import {
+  MAX_ACTIONABLES,
+  normalizeOutcomes,
+  outcomesFrontmatter,
+  outcomesMarkdown,
 } from "@hermes/shared";
 import { env } from "../env.js";
 import { supabase } from "../supabase.js";
@@ -45,6 +52,12 @@ export interface MeetingDraft {
   review?: string;
   /** Desde dónde se grabó (dashboard o Hermes Phone) → frontmatter `client`. */
   client?: LiveClientKind;
+  /** Decisiones, compromisos, preguntas y riesgos que dejó la junta. */
+  outcomes?: MeetingOutcomes;
+  /** La grabación llegó sin proyecto y Hermes lo eligió (con su porqué). */
+  projectInferred?: { reason: string };
+  /** El análisis no vio la transcripción entera (junta muy larga): se dice en el acta. */
+  truncatedNote?: string;
   /**
    * Reescribir un acta EXISTENTE (re-ingesta con el audio completo del
    * teléfono): mismo id → mismo .md en el vault y misma fila en Supabase
@@ -148,15 +161,24 @@ function summaryFromFrontmatter(
     duracion_min: typeof data.duracion_min === "number" ? data.duracion_min : null,
     accionables_count: acc,
     ...(data.client === "phone" || data.client === "web" ? { client: data.client } : {}),
+    // Sin `decisiones` en el frontmatter el acta es de antes del análisis
+    // estructurado: los conteos se omiten (no es lo mismo que cero).
+    ...(Array.isArray(data.decisiones)
+      ? {
+          decisiones_count: data.decisiones.length,
+          compromisos_count: Array.isArray(data.compromisos) ? data.compromisos.length : 0,
+          preguntas_count: Array.isArray(data.preguntas) ? data.preguntas.length : 0,
+        }
+      : {}),
+    ...(data.proyecto_inferido ? { proyecto_inferido: true } : {}),
   };
 }
 
 // ── Escritura: archivo de reunión + accionables a Tareas Pendientes ────
 
 /**
- * Escribe la reunión como markdown en el vault, anexa los 2 accionables a
- * "Tareas Pendientes" de la nota del proyecto y espeja a Supabase. Devuelve la
- * reunión completa (con ids de accionables).
+ * Escribe la reunión como markdown en el vault y la espeja a Supabase.
+ * Devuelve la reunión completa (con ids de accionables).
  */
 export async function saveMeeting(draft: MeetingDraft): Promise<Meeting> {
   const slug = await realSlug(draft.projectSlug);
@@ -165,7 +187,7 @@ export async function saveMeeting(draft: MeetingDraft): Promise<Meeting> {
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${id}.md`);
 
-  const actionables: MeetingActionable[] = draft.actionables.slice(0, 2).map((a, idx) => ({
+  const actionables: MeetingActionable[] = draft.actionables.slice(0, MAX_ACTIONABLES).map((a, idx) => ({
     id: `${id}#${idx}`,
     idx,
     title: a.title,
@@ -185,7 +207,7 @@ export async function saveMeeting(draft: MeetingDraft): Promise<Meeting> {
     fuente: draft.source,
     stt: draft.sttProvider ?? null,
     duracion_min,
-    participantes: draft.participants ?? [],
+    participantes: draft.participants?.length ? draft.participants : (draft.outcomes?.people ?? []),
     tags: ["reunion"],
     // Estructurado para leer los accionables de vuelta sin re-parsear el cuerpo.
     accionables: actionables.map((a) => ({
@@ -198,6 +220,11 @@ export async function saveMeeting(draft: MeetingDraft): Promise<Meeting> {
     // Coach estructurado (leerlo de vuelta sin re-parsear el cuerpo).
     ...(draft.coach ? { coach: draft.coach } : {}),
     ...(draft.client ? { client: draft.client } : {}),
+    // Lo que dejó la junta, estructurado: de aquí sale el resumen del día.
+    ...(draft.outcomes ? outcomesFrontmatter(draft.outcomes) : {}),
+    ...(draft.projectInferred
+      ? { proyecto_inferido: true, proyecto_inferido_por: draft.projectInferred.reason }
+      : {}),
   };
 
   // Lo que el copiloto sopló durante la junta, con su minuto (mm:ss): queda
@@ -218,13 +245,20 @@ ${liveSuggestions
 
   const coachBlock = draft.coach ? renderCoachBlock(draft.coach) : "";
 
-  const notice = draft.rewrite?.notice ? `> ${draft.rewrite.notice}\n\n` : "";
+  const notices = [
+    draft.rewrite?.notice,
+    draft.projectInferred
+      ? `Grabada sin proyecto: Hermes la puso aquí (${draft.projectInferred.reason}). Si no es, muévela desde el detalle de la junta.`
+      : undefined,
+    draft.truncatedNote,
+  ].filter(Boolean);
+  const notice = notices.length ? `${notices.map((n) => `> ${n}`).join("\n>\n")}\n\n` : "";
   const body = `# ${draft.title}
 
 ${notice}## Resumen
 ${draft.summary.trim()}
 
-## Accionables
+${outcomesMarkdown(draft.outcomes)}## Accionables
 ${actionables.map((a) => `- [ ] ${a.title} — ${a.one_liner}`).join("\n")}
 
 ${suggestionsBlock}${coachBlock}${draft.review ?? ""}## Transcripción
@@ -239,9 +273,10 @@ ${draft.transcript.trim()}
     summary: draft.summary,
     transcript: draft.transcript,
     actionables,
-    participantes: draft.participants,
+    participantes: frontmatter.participantes,
     vault_path: path,
     coach: draft.coach,
+    outcomes: draft.outcomes,
   };
 
   void mirrorMeeting(meeting, draft.durationSec ?? null);
@@ -287,7 +322,7 @@ export async function getMeeting(slugIn: string, id: string): Promise<Meeting | 
   const summary = extractSection(content, /^#{1,3}\s*.*Resumen/i);
   const transcript = extractSection(content, /^#{1,3}\s*.*Transcripci/i);
   const fm = Array.isArray(data.accionables) ? (data.accionables as Record<string, unknown>[]) : [];
-  let actionables: MeetingActionable[] = fm.slice(0, 2).map((a, idx) => ({
+  let actionables: MeetingActionable[] = fm.slice(0, MAX_ACTIONABLES).map((a, idx) => ({
     id: `${safeId}#${idx}`,
     idx,
     title: String(a.title ?? ""),
@@ -305,6 +340,7 @@ export async function getMeeting(slugIn: string, id: string): Promise<Meeting | 
     vault_path: path,
     coach:
       data.coach && typeof data.coach === "object" ? (data.coach as Meeting["coach"]) : undefined,
+    outcomes: normalizeOutcomes(data),
   };
 }
 
@@ -326,6 +362,10 @@ export interface MeetingRewriteBase {
   /** Accionables ya triados (hay tareas con meeting_idx): no se pueden reemplazar. */
   actionables: { title: string; one_liner: string; exec_prompt: string }[];
   triaged: boolean;
+  /** Origen, STT y duración del acta (un re-análisis no los cambia). */
+  source?: string;
+  sttProvider?: string | null;
+  durationSec?: number | null;
 }
 
 /** Bloque `## <título>` completo hasta el siguiente `## ` (los `###` van adentro). */
@@ -377,7 +417,17 @@ export async function readMeetingForRewrite(
   const { data, content } = matter(raw);
   const fm = Array.isArray(data.accionables) ? (data.accionables as Record<string, unknown>[]) : [];
   const keep: Record<string, unknown> = {};
-  for (const k of ["sugerencias_vivo", "participantes"]) if (data[k] != null) keep[k] = data[k];
+  for (const k of [
+    "sugerencias_vivo",
+    "participantes",
+    "proyecto_inferido",
+    "proyecto_inferido_por",
+    "audio_telefono",
+    "audio_job",
+    "transcripcion_rehecha",
+    "movida_de",
+  ])
+    if (data[k] != null) keep[k] = data[k];
   return {
     slug,
     id: safeId,
@@ -388,12 +438,15 @@ export async function readMeetingForRewrite(
     suggestionsMarkdown: extractH2Block(content, /Sugerencias en vivo/i),
     reviewMarkdown: extractH2Block(content, /Repaso/i),
     keepFrontmatter: keep,
-    actionables: fm.slice(0, 2).map((a) => ({
+    actionables: fm.slice(0, MAX_ACTIONABLES).map((a) => ({
       title: String(a.title ?? ""),
       one_liner: String(a.one_liner ?? ""),
       exec_prompt: String(a.exec_prompt ?? a.title ?? ""),
     })),
     triaged: (await tasksForMeeting(safeId)).length > 0,
+    source: data.fuente ? String(data.fuente) : undefined,
+    sttProvider: data.stt ? String(data.stt) : null,
+    durationSec: typeof data.duracion_min === "number" ? data.duracion_min * 60 : null,
   };
 }
 
@@ -462,30 +515,53 @@ export function renderTranscriptTxt(m: Meeting): string {
 
 // ── Espejo + estado en Supabase ────────────────────────────────────────
 
+// La columna `outcomes` llega con la migración 026. Mientras no esté aplicada
+// el espejo sigue funcionando sin ella (la verdad es el .md del vault): se
+// prueba una vez, se avisa una vez y no se reintenta en cada junta.
+let outcomesColumn: boolean | null = null;
+let outcomesColumnAt = 0;
+/** Tras un "no existe" se vuelve a probar a la media hora (la migración se aplica sin reiniciar). */
+const OUTCOMES_RETRY_MS = 30 * 60_000;
+
 async function mirrorMeeting(m: Meeting, durationSec: number | null): Promise<void> {
   if (!supabase) return;
   const key = meetingLocalKey(m.project_slug, m.id);
   const embedding = await embed(m.summary);
-  const { error } = await supabase.from("meetings").upsert(
-    {
-      local_key: key,
-      meeting_id: m.id,
-      project_slug: safeName(m.project_slug),
-      title: m.title,
-      meeting_date: m.fecha,
-      transcript: m.transcript,
-      summary: m.summary,
-      summary_embedding: embedding,
-      duration_sec: durationSec,
-      source: m.source,
-      stt_provider: m.stt_provider ?? null,
-      participants: m.participantes ?? [],
-      machine: env.MACHINE_NAME,
-      vault_path: m.vault_path ?? null,
-      coach: m.coach ?? null,
-    },
-    { onConflict: "local_key" },
-  );
+  const row: Record<string, unknown> = {
+    local_key: key,
+    meeting_id: m.id,
+    project_slug: safeName(m.project_slug),
+    title: m.title,
+    meeting_date: m.fecha,
+    transcript: m.transcript,
+    summary: m.summary,
+    summary_embedding: embedding,
+    duration_sec: durationSec,
+    source: m.source,
+    stt_provider: m.stt_provider ?? null,
+    participants: m.participantes ?? [],
+    machine: env.MACHINE_NAME,
+    vault_path: m.vault_path ?? null,
+    coach: m.coach ?? null,
+  };
+  if (outcomesColumn === false && Date.now() - outcomesColumnAt > OUTCOMES_RETRY_MS) outcomesColumn = null;
+  if (outcomesColumn !== false && m.outcomes) {
+    const { error } = await supabase
+      .from("meetings")
+      .upsert({ ...row, outcomes: m.outcomes }, { onConflict: "local_key" });
+    if (!error) {
+      outcomesColumn = true;
+      return;
+    }
+    if (!/outcomes/i.test(error.message)) {
+      console.error("[meetings] espejo meeting:", error.message);
+      return;
+    }
+    outcomesColumn = false;
+    outcomesColumnAt = Date.now();
+    console.warn("[meetings] Supabase aún no tiene meetings.outcomes (migración 026): espejo sin decisiones.");
+  }
+  const { error } = await supabase.from("meetings").upsert(row, { onConflict: "local_key" });
   if (error) console.error("[meetings] espejo meeting:", error.message);
 }
 
@@ -557,4 +633,128 @@ export async function searchMeetings(
   if (project) q = q.eq("project_slug", project);
   const { data } = await q;
   return (data ?? []).map(hit);
+}
+
+// ── Varias juntas a la vez: recientes y rango (resumen del día) ────────
+
+/** Carpetas de `projects/` que tienen `reuniones/` (incluye `sin-proyecto`, que no es un proyecto). */
+async function meetingFolders(): Promise<string[]> {
+  try {
+    const dirs = await readdir(join(env.VAULT_PATH, "projects"), { withFileTypes: true });
+    return dirs.filter((d) => d.isDirectory()).map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Juntas de TODOS los proyectos desde `since`, la más reciente primero. El id
+ * del archivo empieza con la fecha UTC del acta, así que lo viejo se descarta
+ * por nombre sin abrir el archivo (hay cientos de actas).
+ */
+export async function listRecentMeetings(since: Date, limit = 60): Promise<MeetingSummary[]> {
+  if (!env.VAULT_PATH) return [];
+  // Un día de margen: la fecha del nombre es UTC y la del acta puede ser de pared.
+  const floor = new Date(since.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const names = new Map((await readProjects()).map((p) => [p.slug, p.name]));
+  const out: MeetingSummary[] = [];
+  for (const slug of await meetingFolders()) {
+    let files: string[];
+    try {
+      files = (await readdir(meetingsDir(slug))).filter((f) => f.endsWith(".md") && f.slice(0, 10) >= floor);
+    } catch {
+      continue;
+    }
+    for (const f of files) {
+      try {
+        const { data } = matter(await readFile(join(meetingsDir(slug), f), "utf8"));
+        const m = summaryFromFrontmatter(f.replace(/\.md$/, ""), slug, data);
+        if (m.fecha && new Date(m.fecha) >= since) out.push({ ...m, project_name: names.get(slug) ?? slug });
+      } catch {
+        /* archivo corrupto: lo salteamos */
+      }
+    }
+  }
+  return out.sort((a, b) => (a.fecha < b.fecha ? 1 : -1)).slice(0, limit);
+}
+
+/** Actas completas de un rango (para el resumen): de un proyecto o de todos. */
+export async function meetingsInRange(from: Date, to: Date, project?: string): Promise<Meeting[]> {
+  const slug = project ? await realSlug(project) : undefined;
+  const list = (await listRecentMeetings(from, 500)).filter(
+    (m) => new Date(m.fecha) < to && (!slug || m.project_slug === slug),
+  );
+  const out: Meeting[] = [];
+  for (const m of list) {
+    const full = await getMeeting(m.project_slug, m.id);
+    if (full) out.push({ ...full, project_name: m.project_name });
+  }
+  return out;
+}
+
+// ── Mover un acta de proyecto ──────────────────────────────────────────
+
+export class MoveError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 | 409,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Cambia un acta de proyecto (la grabación sin proyecto que Hermes ubicó mal,
+ * o una que se grabó con el proyecto equivocado). Mueve el .md, corrige el
+ * frontmatter y rehace el espejo. Con accionables ya triados no se mueve: sus
+ * tareas e issues de Linear quedaron en el proyecto viejo.
+ */
+export async function moveMeeting(fromIn: string, id: string, toIn: string): Promise<Meeting> {
+  const safeId = id.replace(/[^a-zA-Z0-9_-]/g, "");
+  if (!safeId) throw new MoveError("id de junta inválido", 400);
+  const from = await realSlug(fromIn);
+  const target = (await readProjects()).find((p) => p.slug.toLowerCase() === toIn.trim().toLowerCase());
+  if (!target) throw new MoveError(`el proyecto "${toIn}" no existe en el vault`, 404);
+  const to = target.slug;
+  if (to === from) throw new MoveError("la junta ya está en ese proyecto", 400);
+
+  const src = join(meetingsDir(from), `${safeId}.md`);
+  let raw: string;
+  try {
+    raw = await readFile(src, "utf8");
+  } catch {
+    throw new MoveError("junta no encontrada", 404);
+  }
+  if ((await tasksForMeeting(safeId)).length > 0) {
+    throw new MoveError(
+      "Esta junta ya tiene accionables decididos (tareas o issues en el proyecto actual): no se mueve sola.",
+      409,
+    );
+  }
+  const dest = join(meetingsDir(to), `${safeId}.md`);
+  try {
+    await readFile(dest, "utf8");
+    throw new MoveError("ya hay una junta con ese id en el proyecto destino", 409);
+  } catch (e) {
+    if (e instanceof MoveError) throw e;
+  }
+
+  const { data, content } = matter(raw);
+  const next: Record<string, unknown> = { ...data, proyecto: to, movida_de: from };
+  // Lo eligió una persona: deja de ser una suposición de Hermes.
+  delete next.proyecto_inferido;
+  delete next.proyecto_inferido_por;
+  const body = content.replace(/^> Grabada sin proyecto: Hermes la puso aquí[^\n]*\n(?:>\n)?\n?/m, "");
+  await mkdir(meetingsDir(to), { recursive: true });
+  await writeFile(dest, matter.stringify(body, yamlSafe(next)), "utf8");
+  await rm(src, { force: true });
+
+  if (supabase) {
+    const { error } = await supabase.from("meetings").delete().eq("local_key", meetingLocalKey(from, safeId));
+    if (error) console.error("[meetings] mover: no pude borrar el espejo viejo:", error.message);
+  }
+  const moved = await getMeeting(to, safeId);
+  if (!moved) throw new MoveError("la junta se movió pero no se pudo leer de vuelta", 404);
+  void mirrorMeeting(moved, moved.duracion_min != null ? moved.duracion_min * 60 : null);
+  return moved;
 }

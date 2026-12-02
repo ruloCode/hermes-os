@@ -55,6 +55,8 @@ export function startLiveCompletionJob(input: {
   /** Lo que declaró el teléfono (undefined en apps viejas: no se inventa). */
   client?: LiveClientKind;
   live: Omit<LiveCompletionInfo, "waitingSince">;
+  /** ISO de cuándo empezó la grabación (si cae al flujo normal, el acta lleva esa hora). */
+  recordedAt?: string;
 }): MeetingJob {
   const job: MeetingJob = {
     id: input.id,
@@ -64,6 +66,7 @@ export function startLiveCompletionJob(input: {
     title: input.live.title,
     audioPath: input.audioPath,
     ...(input.client ? { client: input.client } : {}),
+    ...(input.recordedAt ? { recordedAt: input.recordedAt } : {}),
     kind: "live-completion",
     live: { ...input.live, waitingSince: new Date().toISOString() },
     stage: "esperando_junta",
@@ -244,6 +247,7 @@ async function fallback(job: MeetingJob, reason: string): Promise<void> {
     source: "audio",
     durationSec: info.durationSec,
     client: job.client,
+    recordedAt: job.recordedAt ? new Date(job.recordedAt) : undefined,
     meta: { kind: "live-completion", live: info, stage: "flujo_normal", note: `junta nueva desde el audio: ${reason}` },
   });
 }

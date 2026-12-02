@@ -8,6 +8,7 @@ import { useHermesData } from "@/hooks/useHermesData";
 import { useLiveMeeting } from "@/state/LiveMeetingProvider";
 import { useWorkspace } from "@/state/WorkspaceContext";
 import { PanelState } from "@/components/ui/PanelState";
+import { MeetingsDigest } from "@/components/meetings/MeetingsDigest";
 import { ViewHeader } from "@/components/ui/ViewHeader";
 import { Button } from "@/components/ui/Button";
 import { LiveMeetingView } from "./live/LiveMeetingView";
@@ -383,6 +384,9 @@ export function MeetingsPanel({
           </div>
         )}
 
+        {/* ── Lo que dejaron las juntas (hoy · 3 · 7 días) ──────────── */}
+        <MeetingsDigest project={project} refreshKey={meetings.length} onOpen={setSelected} />
+
         {/* ── Historial ──────────────────────────────────────────────── */}
         <section className="mt-7">
           <h3 className="mb-1.5 flex items-center gap-2 px-2 text-xs font-medium text-text-dim">
@@ -410,7 +414,9 @@ export function MeetingsPanel({
                     <span className="hidden shrink-0 text-xs text-text-faint sm:inline">
                       {sourceShort(m.source)}
                     </span>
-                    <span className="w-[92px] shrink-0 text-right text-xs text-text-dim tabular-nums">
+                    <span className="shrink-0 text-right text-xs text-text-dim tabular-nums">
+                      {m.decisiones_count != null &&
+                        `${m.decisiones_count} ${m.decisiones_count === 1 ? "decisión" : "decisiones"} · `}
                       {m.accionables_count} {m.accionables_count === 1 ? "accionable" : "accionables"}
                     </span>
                     <span className="w-[76px] shrink-0 text-right font-mono text-2xs text-text-faint tabular-nums">

@@ -15,6 +15,7 @@
  * motores rápidos y el loop estratégico.
  */
 import matter from "gray-matter";
+import type { MeetingOutcomes } from "@hermes/shared";
 import { getMeeting, listMeetings } from "./store.js";
 import { getProjectBriefing, getProjectNote, readProjects } from "../vault/projects.js";
 import { prepContextBlock } from "@hermes/shared";
@@ -55,6 +56,32 @@ export function noteDigest(raw: string, max = NOTE_MAX_CHARS): string {
   return body.length > max ? `${body.slice(0, max).trimEnd()}…` : body;
 }
 
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+
+/**
+ * Lo que dejó un acta, en renglones cortos para el copiloto: qué quedó
+ * decidido (para no reabrirlo ni contradecirlo), quién debe qué (para
+ * preguntar por ello) y qué sigue abierto (para cerrarlo hoy). En un día de
+ * varias juntas, la tercera tiene que saber lo que se acordó en las dos primeras.
+ */
+export function outcomesLines(o: MeetingOutcomes | undefined): string {
+  if (!o) return "";
+  const out: string[] = [];
+  if (o.decisions.length) {
+    out.push(`  Decidido: ${o.decisions.slice(0, 6).map((d) => cut(d.text, 150)).join(" | ")}`);
+  }
+  if (o.commitments.length) {
+    out.push(
+      `  Compromisos: ${o.commitments
+        .slice(0, 6)
+        .map((c) => `${c.who} → ${cut(c.what, 110)}${c.when ? ` (${cut(c.when, 40)})` : ""}`)
+        .join(" | ")}`,
+    );
+  }
+  if (o.questions.length) out.push(`  Sin resolver: ${o.questions.slice(0, 4).map((q) => cut(q, 140)).join(" | ")}`);
+  return out.join("\n");
+}
+
 async function recentMeetingsBlock(slug: string): Promise<string> {
   const list = (await listMeetings(slug)).slice(0, RECENT_MEETINGS);
   const details = await Promise.all(list.map((m) => getMeeting(slug, m.id).catch(() => null)));
@@ -64,7 +91,8 @@ async function recentMeetingsBlock(slug: string): Promise<string> {
       const day = m.fecha.slice(0, 10);
       const summary = m.summary.replace(/\s+/g, " ").trim();
       const acc = m.actionables.map((a) => a.title).join("; ");
-      return `- ${day} · ${m.title}: ${summary.slice(0, MEETING_SUMMARY_CHARS)}${summary.length > MEETING_SUMMARY_CHARS ? "…" : ""}${acc ? ` Accionables: ${acc}.` : ""}`;
+      const left = outcomesLines(m.outcomes);
+      return `- ${day} · ${m.title}: ${summary.slice(0, MEETING_SUMMARY_CHARS)}${summary.length > MEETING_SUMMARY_CHARS ? "…" : ""}${acc ? ` Accionables: ${acc}.` : ""}${left ? `\n${left}` : ""}`;
     })
     .join("\n");
 }

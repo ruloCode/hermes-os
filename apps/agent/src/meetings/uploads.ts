@@ -26,7 +26,7 @@ import { join as joinPath } from "node:path";
 import { promisify } from "node:util";
 import type { LiveClientKind, MeetingSource } from "@hermes/shared";
 import { env } from "../env.js";
-import { custodyAudioPath, newMeetingJobId, startMeetingJob } from "./ingest.js";
+import { custodyAudioPath, newMeetingJobId, recordedAtOf, startMeetingJob } from "./ingest.js";
 import { startLiveCompletionJob } from "./live-completion.js";
 import { claimCompletion, isLiveSessionId, releaseCompletion } from "./live-index.js";
 
@@ -52,6 +52,8 @@ export interface UploadMeta {
   liveSessionId?: string;
   /** ms de audio que no llegaron en vivo (lo mide el teléfono). */
   gapMs?: number;
+  /** Epoch ms de cuándo empezó la grabación (el acta lleva ESA hora, no la de la subida). */
+  startedAt?: number;
 }
 
 export class UploadError extends Error {
@@ -114,6 +116,7 @@ export async function initUpload(input: {
   client?: LiveClientKind;
   liveSessionId?: string;
   gapMs?: number;
+  startedAt?: number;
 }): Promise<{ received: number; jobId?: string }> {
   const id = safeUploadId(input.id);
   if (!id) throw new UploadError("id de subida inválido", 400);
@@ -266,11 +269,13 @@ async function finishUpload(
         durationSec: meta.durationSec,
         title: meta.title,
       },
+      recordedAt: recordedAtOf(id, meta.startedAt)?.toISOString(),
     });
     return { jobId: job.id, status: job.status };
   }
   const job = startMeetingJob({
     id: jobId,
+    recordedAt: recordedAtOf(id, meta.startedAt) ?? undefined,
     project: meta.project,
     audio: new Blob([await readFile(audioPath)], { type: mime }),
     existingAudioPath: audioPath,

@@ -382,11 +382,11 @@ export type MeetingSource = "audio" | "upload" | "paste" | "live";
 /** Estado de un accionable extraído de una reunión. */
 export type ActionableStatus = "pending" | "running" | "done" | "dismissed";
 
-/** Un accionable puntual sacado de la reunión (siempre son 2 por reunión). */
+/** Un accionable puntual sacado de la reunión (hasta MAX_ACTIONABLES por acta). */
 export interface MeetingActionable {
   /** id estable `<meetingId>#<idx>` — ancla para triar. */
   id: string;
-  /** índice 0/1 dentro de la reunión. */
+  /** índice dentro de la reunión (0-based). */
   idx: number;
   title: string;
   /** resumen de una línea del accionable. */
@@ -494,10 +494,18 @@ export interface MeetingSummary {
   source: MeetingSource;
   stt_provider?: string | null;
   duracion_min?: number | null;
-  /** cuántos accionables tiene (normalmente 2). */
+  /** cuántos accionables tiene. */
   accionables_count: number;
   /** Desde dónde se grabó (frontmatter `client`); ausente en actas viejas. */
   client?: LiveClientKind;
+  /** Nombre legible del proyecto (solo en listados de varios proyectos). */
+  project_name?: string;
+  /** Conteos del análisis estructurado; ausentes en actas de antes de tenerlo. */
+  decisiones_count?: number;
+  compromisos_count?: number;
+  preguntas_count?: number;
+  /** true = la grabación llegó sin proyecto y lo eligió Hermes por el contenido. */
+  proyecto_inferido?: boolean;
 }
 
 /** Detalle completo de una reunión (resumen + accionables + transcripción). */
@@ -524,6 +532,8 @@ export interface Meeting extends MeetingSummary {
   vault_path?: string;
   /** Solo juntas EN VIVO con coach activo. */
   coach?: MeetingCoach;
+  /** Decisiones, compromisos, preguntas y riesgos (ausente en actas viejas). */
+  outcomes?: import("./meeting-outcomes.js").MeetingOutcomes;
 }
 
 // ── Junta EN VIVO (copiloto de reuniones en tiempo real) ───────────────

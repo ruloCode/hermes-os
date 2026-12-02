@@ -6,9 +6,11 @@ import {
   downloadMeeting,
   getMeeting,
   hermesPost,
+  reanalyzeMeeting,
   triageActionable,
   type RunRef,
 } from "@/lib/hermes";
+import { MeetingOutcomesView } from "@/components/meetings/MeetingOutcomes";
 import { PanelState } from "@/components/ui/PanelState";
 import { ViewHeader } from "@/components/ui/ViewHeader";
 import { Button } from "@/components/ui/Button";
@@ -67,6 +69,19 @@ export function MeetingDetail({
     await load();
     setBusy(null);
     if (decision === "ejecutar" && run) onExecute(run, task);
+  };
+
+  // Acta de antes del análisis estructurado: se le sacan decisiones y
+  // compromisos desde su propia transcripción (mismo id, mismo título).
+  const [reanalyzing, setReanalyzing] = useState(false);
+  const [reanalyzeError, setReanalyzeError] = useState(false);
+  const reanalyze = async () => {
+    setReanalyzing(true);
+    setReanalyzeError(false);
+    const ok = await reanalyzeMeeting(project, id);
+    if (ok) await load();
+    else setReanalyzeError(true);
+    setReanalyzing(false);
   };
 
   const download = async (format: "txt" | "md") => {
@@ -155,7 +170,18 @@ export function MeetingDetail({
               <Meta label="Origen">{sourceLabel(meeting.source)}</Meta>
               {meeting.stt_provider && <Meta label="Transcripción">{meeting.stt_provider}</Meta>}
               {meeting.duracion_min ? <Meta label="Duración">{meeting.duracion_min} min</Meta> : null}
+              {meeting.client === "phone" && <Meta label="Grabada en">el teléfono</Meta>}
+              {meeting.participantes?.length ? (
+                <Meta label="Participantes">{meeting.participantes.join(", ")}</Meta>
+              ) : null}
             </dl>
+
+            {meeting.proyecto_inferido && (
+              <p className="text-xs text-text-dim">
+                Se grabó sin proyecto y Hermes la puso aquí por lo que se habló. Si no es de este proyecto,
+                cámbiala desde Juntas en el teléfono.
+              </p>
+            )}
 
             <Section title="Resumen">
               {meeting.summary ? (
@@ -164,6 +190,20 @@ export function MeetingDetail({
                 <p className="text-sm text-text-faint">Sin resumen.</p>
               )}
             </Section>
+
+            {meeting.outcomes ? (
+              <MeetingOutcomesView outcomes={meeting.outcomes} />
+            ) : (
+              <div className="flex flex-wrap items-center gap-3 text-xs text-text-dim">
+                <span>
+                  Esta acta es de antes de que Hermes guardara decisiones, compromisos y preguntas abiertas.
+                </span>
+                <Button onClick={() => void reanalyze()} disabled={reanalyzing}>
+                  {reanalyzing ? "Analizando (≈1 min)…" : "Sacar decisiones y compromisos"}
+                </Button>
+                {reanalyzeError && <span>No se pudo analizar. Intenta de nuevo.</span>}
+              </div>
+            )}
 
             <Section
               title="Accionables"

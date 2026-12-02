@@ -481,7 +481,11 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
   }
 
   /** Mapea el status del server a la fase del cliente. */
-  function syncServerStatus(status: LiveMeetingStatus, snap?: LiveMeetingSnapshot): void {
+  function syncServerStatus(
+    status: LiveMeetingStatus,
+    snap?: LiveMeetingSnapshot,
+    detail?: string,
+  ): void {
     switch (status) {
       case "connecting":
       case "live": {
@@ -501,7 +505,9 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
         handleDone(snap?.meetingId ?? null, snap?.englishSessionId);
         break;
       case "error":
-        failFatal(snap?.error ?? "La junta terminó con error en el agente.");
+        // El motivo real viaja en `detail` (evento status) o en el snapshot:
+        // "terminó con error" a secas hacía ver perdida una junta que estaba a salvo.
+        failFatal(snap?.error ?? detail ?? "La junta terminó con error en el agente.");
         break;
     }
   }
@@ -518,7 +524,7 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
         syncServerStatus(ev.session.status, ev.session);
         break;
       case "status":
-        syncServerStatus(ev.status);
+        syncServerStatus(ev.status, undefined, ev.detail);
         break;
       case "suggesting":
         setSuggesting(ev.inFlight);
