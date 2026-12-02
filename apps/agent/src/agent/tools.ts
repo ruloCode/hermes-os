@@ -12,6 +12,7 @@ import { saveMemory, searchMemory, savePreference } from "../memory.js";
 import { searchKnowledge, knowledgeToText } from "../knowledge.js";
 import { readProjects } from "../vault/projects.js";
 import { searchMeetings } from "../meetings/store.js";
+import { meetingsDigest } from "../meetings/digest.js";
 import { supabase } from "../supabase.js";
 import {
   createTransaction,
@@ -266,6 +267,24 @@ const searchMeetingsTool = tool(
         .map((h) => `[${h.project_slug}·${h.fecha.slice(0, 10)}] ${h.title}\n${(h.summary ?? "").slice(0, 400)}`)
         .join("\n---\n"),
     );
+  },
+);
+
+const meetingsDigestTool = tool(
+  "meetings_digest",
+  "Lo que dejaron las juntas de un día o de varios: decisiones tomadas, compromisos por persona (quién quedó de hacer qué), preguntas abiertas, riesgos y accionables sin decidir, con la junta y la hora de cada cosa. Úsala para '¿qué quedó de las juntas de hoy?', '¿qué decidimos en el jam?', '¿qué le debo a quién?' o antes de armar un plan. Es la fuente: no respondas de memoria ni completes lo que no traiga.",
+  {
+    project: z.string().optional().describe("Slug del proyecto (ej: epic-ai-megajam). Omitir = todos los proyectos."),
+    day: z.string().optional().describe("Último día del rango, AAAA-MM-DD. Omitir = hoy."),
+    days: z.number().min(1).max(31).optional().describe("Cuántos días incluye hacia atrás (1 = solo ese día)."),
+  },
+  async ({ project, day, days }) => {
+    try {
+      const d = await meetingsDigest({ project, day, days: days ?? 1 });
+      return text(d.markdown);
+    } catch (err) {
+      return text(`No pude armar el resumen de juntas: ${String(err instanceof Error ? err.message : err)}`);
+    }
   },
 );
 
@@ -1120,6 +1139,7 @@ const HERMES_TOOLS = [
   captureIdeaTool,
   getRecentActivityTool,
   searchMeetingsTool,
+  meetingsDigestTool,
   analyzeYouTubeTool,
   queryCodeGraphTool,
   createLinearIssueTool,

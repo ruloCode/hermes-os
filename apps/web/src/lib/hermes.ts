@@ -1,4 +1,5 @@
 import type {
+  MeetingDigestResponse,
   Budget,
   Currency,
   EnglishSession,
@@ -512,6 +513,30 @@ export async function getMeeting(project: string, id: string): Promise<Meeting |
     );
   } catch {
     return null;
+  }
+}
+
+/** Lo que dejaron las juntas de un proyecto en los últimos `days` días (1 = hoy). */
+export async function getMeetingsDigest(
+  project: string,
+  days = 1,
+): Promise<MeetingDigestResponse | null> {
+  try {
+    return await hermesGet<MeetingDigestResponse>(
+      `/meetings/digest?project=${encodeURIComponent(project)}&days=${days}`,
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Re-analiza un acta vieja para sacarle decisiones y compromisos (tarda ~1 min). */
+export async function reanalyzeMeeting(project: string, id: string): Promise<boolean> {
+  try {
+    await hermesPost(`/meetings/${encodeURIComponent(project)}/${encodeURIComponent(id)}/reanalyze`);
+    return true;
+  } catch {
+    return false;
   }
 }
 

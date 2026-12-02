@@ -69,13 +69,18 @@ import {
   searchMeetings,
   readMeetingMarkdown,
   renderTranscriptTxt,
+  listRecentMeetings,
+  moveMeeting,
+  MoveError,
 } from "./meetings/store.js";
+import { meetingsDigest } from "./meetings/digest.js";
 import {
   startMeetingJob,
   getMeetingJobDurable,
   retryMeetingJobFromAudio,
   listFailedTranscripts,
   retryFailedTranscript,
+  reanalyzeMeeting,
 } from "./meetings/ingest.js";
 import { UploadError, appendChunk, completeUpload, initUpload } from "./meetings/uploads.js";
 import { resumeLiveCompletionJobs, retryLiveCompletion } from "./meetings/live-completion.js";
@@ -803,6 +808,8 @@ app.post("/meetings/uploads", async (c) => {
       // La junta también se mandó en vivo: el complete la completa en vez de duplicarla.
       liveSessionId: b.liveSessionId != null && b.liveSessionId !== "" ? String(b.liveSessionId) : undefined,
       gapMs: b.gapMs != null ? Number(b.gapMs) : undefined,
+      // Cuándo empezó la grabación: el acta lleva esa hora, no la de la subida.
+      startedAt: Number.isFinite(Number(b.startedAt)) && Number(b.startedAt) > 0 ? Number(b.startedAt) : undefined,
     });
     return c.json(r);
   } catch (err) {
@@ -840,6 +847,33 @@ app.post("/meetings/transcripciones/:id/retry", async (c) => {
     return c.json({ meeting_job_id: job.id, status: job.status });
   } catch (err) {
     return c.json({ error: String(err) }, 404);
+  }
+});
+
+// Juntas recientes de TODOS los proyectos (?days=14&limit=40): la lista que
+// comparten la web y el teléfono. Antes de /meetings/:project.
+app.get("/meetings/recent", async (c) => {
+  const days = Math.min(90, Math.max(1, Number(c.req.query("days") ?? 14) || 14));
+  const limit = Math.min(200, Math.max(1, Number(c.req.query("limit") ?? 40) || 40));
+  return c.json(await listRecentMeetings(new Date(Date.now() - days * 86_400_000), limit));
+});
+
+// Lo que dejaron las juntas de un día (o de varios): decisiones, compromisos
+// por persona, preguntas abiertas y accionables sin decidir, en una lectura.
+// ?project= (omitir = todos) · ?day=AAAA-MM-DD (por defecto hoy) · ?days=N
+// (N días terminando en `day`). `markdown` trae lo mismo listo para leer.
+app.get("/meetings/digest", async (c) => {
+  const project = c.req.query("project") || undefined;
+  try {
+    return c.json(
+      await meetingsDigest({
+        project,
+        day: c.req.query("day") || undefined,
+        days: Number(c.req.query("days") ?? 1) || 1,
+      }),
+    );
+  } catch (err) {
+    return c.json({ error: String(err instanceof Error ? err.message : err) }, 400);
   }
 });
 
@@ -1646,7 +1680,40 @@ app.get("/meetings/:project", async (c) => c.json(await listMeetings(c.req.param
 app.get("/meetings/:project/:id", async (c) => {
   const meeting = await getMeeting(c.req.param("project"), c.req.param("id"));
   if (!meeting) return c.json({ error: "reunión no encontrada" }, 404);
-  return c.json(meeting);
+  const name = (await readProjects()).find((p) => p.slug === meeting.project_slug)?.name;
+  return c.json({ ...meeting, ...(name ? { project_name: name } : {}) });
+});
+
+// Cambiar un acta de proyecto (la que se grabó sin proyecto y Hermes ubicó, o
+// una mal asignada). Conserva el id. 409 si sus accionables ya se decidieron.
+app.post("/meetings/:project/:id/move", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { to?: string };
+  if (!body.to?.trim()) return c.json({ error: "falta `to` (slug del proyecto destino)" }, 400);
+  try {
+    const meeting = await moveMeeting(c.req.param("project"), c.req.param("id"), body.to);
+    const { transcript: _t, ...rest } = meeting;
+    emit({ kind: "task_done", detail: `junta "${meeting.title}" movida a ${meeting.project_slug}` });
+    return c.json({ ok: true, meeting: rest });
+  } catch (err) {
+    if (err instanceof MoveError) return c.json({ error: err.message }, err.status);
+    console.error("[meetings] mover:", err);
+    return c.json({ error: String(err) }, 500);
+  }
+});
+
+// Volver a analizar un acta desde su propia transcripción (mismo id, mismo
+// título): para las de antes de que el análisis guardara decisiones y
+// compromisos. Tarda lo que un análisis (~30-60 s): responde al terminar.
+app.post("/meetings/:project/:id/reanalyze", async (c) => {
+  const current = await getMeeting(c.req.param("project"), c.req.param("id"));
+  if (!current) return c.json({ error: "reunión no encontrada" }, 404);
+  try {
+    const meeting = await reanalyzeMeeting(current.project_slug, current.id, current.transcript);
+    const { transcript: _t, ...rest } = meeting;
+    return c.json({ ok: true, meeting: rest });
+  } catch (err) {
+    return c.json({ error: String(err instanceof Error ? err.message : err) }, 500);
+  }
 });
 
 // Descarga de la junta. `format=txt` → solo la transcripción; `format=md`
@@ -4070,6 +4137,16 @@ if (process.env.HERMES_JOBS !== "off") {
 
 // Jobs periódicos con estado observable (GET /jobs → panel AUTOMATIZACIONES).
 registerV6Jobs();
+// Actas de juntas en vivo que no salieron al cerrar (límite del plan, error del
+// análisis): se reintentan sin esperar a un reinicio. El 2026-11-13 una junta de
+// 48 min quedó hora y media "con error" hasta que alguien reinició el agente.
+registerJob("live-recover", 15 * 60_000, recoverOrphanLiveMeetings, (r) =>
+  r.recovered
+    ? `${r.recovered} acta(s) recuperada(s)`
+    : r.pending
+      ? `${r.pending} junta(s) esperando su acta`
+      : null,
+);
 // Presencia: latido para que otras Macs sepan que estamos vivos.
 // Foto diaria del saldo (la gráfica de evolución se arma desde que esto corre).
 registerJob("finance-balance-snapshot", 6 * 60 * 60_000, async () => {
