@@ -127,12 +127,22 @@ export type FrenteCard =
       undoId?: string;
     };
 
+/** Archivo que acompaña un mensaje. Los bytes los sirve `/frentes/:id/adjuntos/:aid`. */
+export interface Adjunto {
+  id: string;
+  nombre: string;
+  tipo: "imagen" | "documento";
+  mime: string;
+  bytes: number;
+}
+
 export interface FrenteMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
   ts: string;
   card?: FrenteCard;
+  adjuntos?: Adjunto[];
 }
 
 // ── Repos ───────────────────────────────────────────────────────────────

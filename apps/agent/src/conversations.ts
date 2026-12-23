@@ -8,7 +8,7 @@
 import { readdir, readFile, writeFile, mkdir, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import type { ChatSummary, FrenteCard } from "@hermes/shared";
+import type { Adjunto, ChatSummary, FrenteCard } from "@hermes/shared";
 import { REPO_ROOT, env } from "./env.js";
 import { supabase } from "./supabase.js";
 import { embedBatch } from "./embeddings.js";
@@ -20,6 +20,7 @@ export interface StoredMessage {
   sessionId?: string;
   /** Tarjeta de la conversación de un frente; `content` lleva el mismo hecho en texto. */
   card?: FrenteCard;
+  adjuntos?: Adjunto[];
 }
 
 /**
@@ -99,9 +100,9 @@ export async function getConversation(project: string): Promise<StoredMessage[]>
 // Serializa TODAS las escrituras para evitar carreras de lectura-modificación.
 let writeChain: Promise<unknown> = Promise.resolve();
 
-async function doAppend(project: string, user: string, assistant: string, sessionId?: string) {
+async function doAppend(project: string, user: string, assistant: string, sessionId?: string, adjuntos?: Adjunto[]) {
   const now = new Date().toISOString();
-  const userMsg: StoredMessage = { role: "user", content: user, ts: now, sessionId };
+  const userMsg: StoredMessage = { role: "user", content: user, ts: now, sessionId, ...(adjuntos?.length ? { adjuntos } : {}) };
   const assistantMsg: StoredMessage = { role: "assistant", content: assistant, ts: now, sessionId };
   await doPush(project, [userMsg, assistantMsg]);
 }
@@ -133,10 +134,11 @@ export function appendTurn(
   user: string,
   assistant: string,
   sessionId?: string,
+  adjuntos?: Adjunto[],
 ): Promise<void> {
   // best-effort: nunca romper el chat si falla el disco.
   writeChain = writeChain
-    .then(() => doAppend(project, user, assistant, sessionId))
+    .then(() => doAppend(project, user, assistant, sessionId, adjuntos))
     .catch((err) => console.error("[conversations] no se pudo guardar:", err));
   return writeChain as Promise<void>;
 }

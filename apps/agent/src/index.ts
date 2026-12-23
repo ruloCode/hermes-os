@@ -173,6 +173,8 @@ import { mountUpworkRoutes, runUpworkSync } from "./upwork/routes.js";
 import { mountEnglishPlanRoutes } from "./english/plan-routes.js";
 import { mountDojoRoutes } from "./dojo/routes.js";
 import { mountV6Routes, registerV6Jobs } from "./v6.js";
+import { chatModel } from "./agent/models.js";
+import { adjuntosDelTurno } from "./frentes/adjuntos.js";
 import { frenteTurn } from "./frentes/conversation.js";
 import { transcribe } from "./meetings/stt.js";
 import { listExecutions, getExecution } from "./tasks/executions.js";
@@ -448,7 +450,8 @@ app.get("/health", (c) =>
 
 // ── Contrato Hermes: OpenAI-compatible SSE ─────────────────────────────
 app.post("/v1/chat/completions", async (c) => {
-  const body = await c.req.json<{ messages?: { role: string; content: string }[] }>();
+  // `adjuntos` y `modelo` son de las conversaciones de un frente (frentes/adjuntos.ts).
+  const body = await c.req.json<{ messages?: { role: string; content: string }[]; adjuntos?: unknown; modelo?: unknown }>();
   // Conversación de un frente: una sola sesión, sus repos al día y sin salir de él.
   const front = await frenteTurn(c.req.header("X-Hermes-Front"), getSdkSession);
   const clientSession = front?.session ?? c.req.header("X-Hermes-Session-Id") ?? "default";
@@ -459,7 +462,14 @@ app.post("/v1/chat/completions", async (c) => {
   const messages = body.messages ?? [];
   const lastUser =
     [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
-  if (!lastUser) return c.json({ error: "no user message" }, 400);
+  let adjuntos: Awaited<ReturnType<typeof adjuntosDelTurno>> = null;
+  try {
+    if (front) adjuntos = await adjuntosDelTurno(front.frente.id, body.adjuntos);
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+  if (!lastUser && !adjuntos) return c.json({ error: "no user message" }, 400);
+  if (adjuntos && isLocalMode()) return c.json({ error: "En modo avión no se pueden abrir adjuntos." }, 400);
   // De dónde escribe el dueño. Desde el teléfono, "abre X" / "toca" / "lee la
   // pantalla" son sobre el TELÉFONO; sin esta línea el modelo los resolvía en
   // la Mac (abría el Chrome de Hermes). Solo va al prompt del turno: lo que se
@@ -470,7 +480,7 @@ app.post("/v1/chat/completions", async (c) => {
       ? "[Escribo desde mi teléfono (Hermes Phone). \"Abre\", \"toca\", \"escribe\", \"lee la pantalla\" son en el TELÉFONO con las tools phone_*, salvo que diga \"en la Mac\" / \"en el computador\" / \"en el PC\": eso es mac_open y mac_media.]" +
         (gate.note ? `\n${gate.note}` : "")
       : null;
-  const clientNote = [front?.note, phoneNote].filter(Boolean).join("\n") || null;
+  const clientNote = [front?.note, phoneNote, adjuntos?.nota].filter(Boolean).join("\n") || null;
 
   // "new" = sesión fresca (tab nuevo); uuid = resume de esa sesión; sin
   // header = mapeo legado (clientes viejos / voz).
@@ -544,7 +554,8 @@ app.post("/v1/chat/completions", async (c) => {
     let assistantText = "";
     const toolsUsed: string[] = [];
     const result = await runAgentTurn({
-      prompt: clientNote ? `${clientNote}\n\n${lastUser}` : lastUser,
+      prompt: clientNote ? `${clientNote}\n\n${lastUser || "Mira lo que adjunté."}` : lastUser,
+      model: front ? chatModel(body.modelo) : undefined,
       resumeSessionId: resume,
       // Sesión viva del CLI por cliente, base del prompt por sesión y tools por canal (agent/session.ts).
       channel: "chat",
@@ -583,6 +594,7 @@ app.post("/v1/chat/completions", async (c) => {
       lastUser,
       assistantText || result.finalText,
       clientSession,
+      adjuntos?.adjuntos,
     );
     // Aprendizaje: una revisión barata mira el turno y propone skills/perfil.
     // Va después de responder y en otro proceso: no toca este turno ni su caché.

@@ -1,8 +1,10 @@
 /** Rutas de los frentes: barra, conversación, ficha, specs, dictado y juntas. */
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { frenteOfProject, type Frente, type FrenteFicha, type FrenteResumen } from "@hermes/shared";
+import { frenteOfProject, nombreDeModelo, type Frente, type FrenteFicha, type FrenteResumen } from "@hermes/shared";
 import { readProjects } from "../vault/projects.js";
+import { chatModelChoices, modelIdFor } from "../agent/models.js";
+import { ADJUNTO_MAX, AdjuntoInvalido, abrirAdjunto, guardarAdjunto, quitarAdjunto } from "./adjuntos.js";
 import { frenteMessages, lastOf, recentMeetings } from "./conversation.js";
 import { finishDictation } from "./dictation.js";
 import { aprobar, descartar, pedirCambio, subir } from "./decidir.js";
@@ -44,6 +46,9 @@ export function mountFrentesRoutes(app: Hono): void {
       }),
     );
   });
+
+  // Los modelos que se pueden elegir para conversar, y cuál corre si no se elige.
+  app.get("/frentes/modelos", (c) => c.json({ auto: nombreDeModelo(modelIdFor("chat")), opciones: chatModelChoices() }));
 
   app.get("/frentes/:id", async (c) => {
     const f = getFrente(c.req.param("id"));
@@ -108,6 +113,44 @@ export function mountFrentesRoutes(app: Hono): void {
     const f = getFrente(c.req.param("id"));
     if (!f) return c.json({ error: "Ese agente no existe" }, 404);
     return c.json(await syncFrente(f));
+  });
+
+  // ── Adjuntos ─────────────────────────────────────────────────────────
+  app.post(
+    "/frentes/:id/adjuntos",
+    bodyLimit({ maxSize: ADJUNTO_MAX + 64 * 1024, onError: (c) => c.json({ ok: false, error: "Pesa más de 25 MB." }) }),
+    async (c) => {
+      const f = getFrente(c.req.param("id"));
+      if (!f) return c.json({ ok: false, error: "Ese agente no existe" }, 404);
+      const file = (await c.req.parseBody()).archivo;
+      if (!(file instanceof File)) return c.json({ ok: false, error: "No llegó ningún archivo." }, 400);
+      try {
+        return c.json({ ok: true, adjunto: await guardarAdjunto(f.id, { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }) });
+      } catch (err) {
+        if (!(err instanceof AdjuntoInvalido)) console.error("[adjuntos]", err);
+        return c.json({ ok: false, error: err instanceof AdjuntoInvalido ? err.message : "No se pudo guardar el archivo." });
+      }
+    },
+  );
+
+  app.get("/frentes/:id/adjuntos/:aid", async (c) => {
+    const f = getFrente(c.req.param("id"));
+    const a = f && (await abrirAdjunto(f.id, c.req.param("aid")).catch(() => null));
+    if (!a) return c.json({ error: "Ese archivo no existe" }, 404);
+    return new Response(new Uint8Array(a.bytes), {
+      headers: {
+        // El tipo lo decidió Hermes al subirlo: un HTML o SVG sale como texto, nunca se ejecuta.
+        "Content-Type": a.adjunto.mime === "text/plain" ? "text/plain; charset=utf-8" : a.adjunto.mime,
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(a.adjunto.nombre)}`,
+        "Cache-Control": "private, max-age=31536000, immutable",
+      },
+    });
+  });
+
+  app.delete("/frentes/:id/adjuntos/:aid", async (c) => {
+    const f = getFrente(c.req.param("id"));
+    return c.json({ ok: !!f && (await quitarAdjunto(f.id, c.req.param("aid"))) });
   });
 
   app.post("/frentes/:id/dictate", bodyLimit({ maxSize: 40 * 1024 * 1024 }), async (c) => {

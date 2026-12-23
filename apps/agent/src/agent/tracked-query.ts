@@ -147,7 +147,9 @@ export function trackedQuery(feature: Feature, params: QueryParams, meta: TrackM
       delta = turnDelta(t.totals, prev);
       prev = t.totals;
       if (t.models.length) models = t.models;
-      primary = t.primary;
+      // El que se pidió, si respondió: en una respuesta corta, lo de fondo del CLI (Haiku) escribe más.
+      const asked = String(options.model ?? "");
+      primary = t.models.includes(asked) ? asked : t.primary;
       costKnown = typeof result.total_cost_usd === "number" || t.totals.cost > 0;
       // Sin modelUsage (CLI viejo): al menos lo del turno.
       if (!t.models.length && result.usage) {

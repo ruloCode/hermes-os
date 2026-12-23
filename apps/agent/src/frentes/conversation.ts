@@ -20,6 +20,7 @@ import { appendNote, getConversation } from "../conversations.js";
 import { env } from "../env.js";
 import { getMeeting, listRecentMeetings } from "../meetings/store.js";
 import { readProjects } from "../vault/projects.js";
+import { adjuntosDir } from "./adjuntos.js";
 import { copiesDir, copyOf, repoStates } from "./repos.js";
 import type { TurnScope } from "./scope.js";
 import { listSpecs } from "./specs.js";
@@ -73,6 +74,7 @@ export async function frenteMessages(f: Frente): Promise<FrenteMessage[]> {
       content: m.content,
       ts: m.ts,
       ...(m.card ? { card: m.card } : {}),
+      ...(m.adjuntos ? { adjuntos: m.adjuntos } : {}),
     }),
   );
   const since = Date.now() - DAYS * 86_400_000;
@@ -159,7 +161,7 @@ export async function frenteTurn(id: string | undefined, resuming: (session: str
   }
   // Sin sesión que retomar (reinicio sin red, otra máquina) se le recuerda lo último.
   if (prev.length && !(await resuming(session))) {
-    lines.push(`[Lo último de esta conversación:\n${prev.slice(-8).map((m) => `${m.role === "user" ? "Dueño" : "Tú"}: ${m.content.slice(0, 600)}`).join("\n")}]`);
+    lines.push(`[Lo último de esta conversación:\n${prev.slice(-8).map((m) => `${m.role === "user" ? "Dueño" : "Tú"}: ${m.content.slice(0, 600)}${m.adjuntos ? ` (adjuntó ${m.adjuntos.map((a) => a.nombre).join(", ")})` : ""}`).join("\n")}]`);
   }
   return {
     frente: f,
@@ -169,7 +171,7 @@ export async function frenteTurn(id: string | undefined, resuming: (session: str
     cwd,
     ...(general
       ? {}
-      : { scope: { nombre: f.nombre, roots: [cwd, ...repos.map((r) => copyOf(f.id, r.ruta)), ...repos.map((r) => r.ruta), ...notes], writable: notes, projects: f.proyectos } }),
+      : { scope: { nombre: f.nombre, roots: [cwd, adjuntosDir(f.id), ...repos.map((r) => copyOf(f.id, r.ruta)), ...repos.map((r) => r.ruta), ...notes], writable: notes, projects: f.proyectos } }),
     note: lines.join("\n"),
   };
 }

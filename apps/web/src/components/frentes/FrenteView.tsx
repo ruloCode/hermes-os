@@ -4,7 +4,7 @@
 // necesita una decisión, en orden. La ficha y las specs ocupan este mismo lugar.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FrenteCard, FrenteMessage, FrenteResumen, FrenteSpec } from "@hermes/shared";
+import type { Adjunto, FrenteCard, FrenteMessage, FrenteResumen, FrenteSpec } from "@hermes/shared";
 import { AgentSteps } from "@/components/AgentSteps";
 import { Markdown } from "@/components/Markdown";
 import { EnProceso } from "@/components/juntas/JuntasView";
@@ -13,6 +13,7 @@ import { deshacerNota, sacarSpecs } from "@/lib/frentes-api";
 import { useFrentes } from "@/state/FrentesProvider";
 import { useJuntas } from "@/state/JuntasProvider";
 import { useWorkspace } from "@/state/WorkspaceContext";
+import { Enviados } from "./Adjuntos";
 import { AgentAvatar } from "./AgentAvatar";
 import { Compositor } from "./Compositor";
 import { FichaView } from "./FichaView";
@@ -35,11 +36,41 @@ export function FrenteView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [consoleDraft, id]);
 
+  // Soltar archivos vale en toda la conversación. dragenter/leave saltan en cada hijo: se cuentan.
+  const [encima, setEncima] = useState(false);
+  const dentro = useRef(0);
+  const conArchivos = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
+
   if (!activo) return null;
   if (f.panel.view === "ficha") return <FichaView key={activo.id} frente={activo} />;
   if (f.panel.view === "specs") return <SpecsView key={activo.id} frente={activo} />;
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onDragEnter={(e) => {
+        if (!conArchivos(e)) return;
+        dentro.current += 1;
+        setEncima(true);
+      }}
+      onDragLeave={(e) => {
+        if (!conArchivos(e)) return;
+        dentro.current -= 1;
+        if (dentro.current <= 0) setEncima(false);
+      }}
+      onDragOver={(e) => conArchivos(e) && e.preventDefault()}
+      onDrop={(e) => {
+        if (!conArchivos(e)) return;
+        e.preventDefault();
+        dentro.current = 0;
+        setEncima(false);
+        f.adjuntar(activo.id, [...e.dataTransfer.files]);
+      }}
+    >
+      {encima && (
+        <div className="pointer-events-none absolute inset-0 z-20 -mx-3 my-2 grid place-items-center rounded-xl border-2 border-dashed border-accent bg-bg/85">
+          <p className="text-lg font-semibold text-text">Suelta para enviárselo a {activo.nombre}</p>
+        </div>
+      )}
       <header className="-mx-6 flex h-16 shrink-0 items-center gap-3 border-b border-line px-6 max-[599px]:-mx-4 max-[599px]:px-4">
         <h1 className="shrink-0 text-lg font-semibold text-text">{activo.nombre}</h1>
         <EstadoRepos f={activo} />
@@ -151,13 +182,13 @@ function Hilo({ activo }: { activo: FrenteResumen }) {
           <section key={g.d} aria-label={g.d} className="flex flex-col gap-6">
             <h2 className="text-center text-sm font-normal text-text-dim">{g.d}</h2>
             {g.items.map((m) => (
-              <Mensaje key={m.id} m={m} project={project} />
+              <Mensaje key={m.id} m={m} project={project} frente={activo.id} />
             ))}
           </section>
         ))}
         {turno && (
           <>
-            <Mio text={turno.pregunta} />
+            <Mio text={turno.pregunta} adjuntos={turno.adjuntos} frente={activo.id} />
             <div className="flex flex-col gap-3">
               {turno.pasos.length > 0 && <AgentSteps steps={turno.pasos} busy={!turno.terminado && !turno.respuesta} />}
               {turno.respuesta ? (
@@ -169,7 +200,7 @@ function Hilo({ activo }: { activo: FrenteResumen }) {
                 <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-text">
                   <span aria-hidden className="h-2 w-2 rounded-full bg-red" />
                   No llegó la respuesta. {turno.error}
-                  <button type="button" onClick={() => f.send(turno.pregunta)} className="h-9 cursor-pointer rounded-sm border border-line px-3 font-medium hover:bg-hover">
+                  <button type="button" onClick={() => f.send(turno.pregunta, undefined, turno.adjuntos)} className="h-9 cursor-pointer rounded-sm border border-line px-3 font-medium hover:bg-hover">
                     Volver a intentar
                   </button>
                 </p>
@@ -196,8 +227,11 @@ function Vacio({ activo }: { activo: FrenteResumen }) {
   );
 }
 
-const Mio = ({ text }: { text: string }) => (
-  <p className="ml-auto max-w-[85%] rounded-xl bg-panel-2 px-4 py-3 text-md leading-relaxed whitespace-pre-wrap text-text [overflow-wrap:anywhere]">{text}</p>
+const Mio = ({ text, adjuntos, frente }: { text: string; adjuntos?: Adjunto[]; frente: string }) => (
+  <div className="flex flex-col gap-2">
+    {!!adjuntos?.length && <Enviados frente={frente} lista={adjuntos} />}
+    {text && <p className="ml-auto max-w-[85%] rounded-xl bg-panel-2 px-4 py-3 text-md leading-relaxed whitespace-pre-wrap text-text [overflow-wrap:anywhere]">{text}</p>}
+  </div>
 );
 
 const Suyo = ({ text, project }: { text: string; project?: string }) => (
@@ -206,8 +240,8 @@ const Suyo = ({ text, project }: { text: string; project?: string }) => (
   </div>
 );
 
-function Mensaje({ m, project }: { m: FrenteMessage; project?: string }) {
-  if (m.role === "user") return <Mio text={m.content} />;
+function Mensaje({ m, project, frente }: { m: FrenteMessage; project?: string; frente: string }) {
+  if (m.role === "user") return <Mio text={m.content} adjuntos={m.adjuntos} frente={frente} />;
   if (m.card?.kind === "junta") return <Junta c={m.card} />;
   if (m.card?.kind === "specs") return <Specs text={m.content} c={m.card} project={project} />;
   return <Suyo text={m.content} project={project} />;

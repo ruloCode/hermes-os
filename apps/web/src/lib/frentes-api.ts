@@ -1,7 +1,7 @@
 // Cliente de los frentes (`/frentes*`): barra, conversación, ficha y dictado.
 
-import type { Correccion, FrenteFicha, FrenteMessage, FrenteResumen, FrenteSpec, MeetingSummary, RepoState } from "@hermes/shared";
-import { hermesFetch, hermesGet, hermesPost } from "./hermes";
+import type { Adjunto, Correccion, FrenteFicha, FrenteMessage, FrenteResumen, FrenteSpec, MeetingSummary, RepoState } from "@hermes/shared";
+import { hermesFetch, hermesGet, hermesPost, sseUrl } from "./hermes";
 
 export interface JuntaFila extends MeetingSummary {
   frente: string;
@@ -42,6 +42,32 @@ export const deshacerNota = (id: string, undoId: string) => hermesPost<{ ok: boo
 export function editVocabulario(id: string, change: { agregar?: string; quitar?: string; devolver?: Correccion }) {
   return hermesPost<{ ok: boolean; vocabulario: string[] }>(at(id, "/vocabulario"), change);
 }
+
+export interface ModelosChat {
+  /** El que corre si no se elige ninguno. */
+  auto: string;
+  opciones: { id: string; label: string; note: string }[];
+}
+export const getModelos = () => hermesGet<ModelosChat>("/frentes/modelos");
+
+/** Dirección con la llave en la URL: <img> no puede mandar cabeceras. */
+export const urlAdjunto = (frente: string, id: string) => sseUrl(at(frente, `/adjuntos/${id}`));
+
+export async function subirAdjunto(frente: string, file: File): Promise<Adjunto> {
+  const form = new FormData();
+  form.append("archivo", file, file.name);
+  let res: Response;
+  try {
+    res = await hermesFetch(at(frente, "/adjuntos"), { method: "POST", body: form });
+  } catch {
+    throw new Error("El agente no contesta.");
+  }
+  const j = (await res.json().catch(() => null)) as { ok: boolean; adjunto?: Adjunto; error?: string } | null;
+  if (!j?.ok || !j.adjunto) throw new Error(j?.error ?? `El agente respondió ${res.status}.`);
+  return j.adjunto;
+}
+
+export const borrarAdjunto = (frente: string, id: string) => hermesFetch(at(frente, `/adjuntos/${id}`), { method: "DELETE" }).catch(() => undefined);
 
 /** Texto final de un dictado: la grabación (si hay) y lo que se vio al hablar. */
 export async function finishDictado(id: string, audio: Blob | null, vivo: string): Promise<DictadoFinal> {

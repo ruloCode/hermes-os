@@ -150,6 +150,21 @@ export function modelIdFor(feature: Feature, env: Env = process.env): string {
   return modelFor(feature, env).model;
 }
 
+/**
+ * Lo que el dueño puede elegir para una conversación. Aparte de los niveles:
+ * agregar aquí un modelo nuevo no cambia el de ninguna función (ni su gasto).
+ * Fable 5.2 se deja aunque la cuenta pida créditos: la nota lo avisa.
+ */
+const CHAT_CHOICES: { id: string; label: string; note: string }[] = [
+  { id: "claude-fable-5-2", label: "Fable 5.2", note: "El más capaz; pide créditos de uso aparte del plan" },
+  { id: "claude-opus-5-6", label: "Opus 5.6", note: "Para lo difícil" },
+  { id: "claude-sonnet-5-6", label: "Sonnet 5.6", note: "Para casi todo" },
+  { id: "claude-haiku-5-5", label: "Haiku 5.5", note: "El más rápido y el que menos gasta" },
+];
+export const chatModelChoices = () => CHAT_CHOICES;
+/** El modelo pedido si está en la lista; si no, undefined = el automático. */
+export const chatModel = (id: unknown): string | undefined => CHAT_CHOICES.find((m) => m.id === id)?.id;
+
 /** Alias que el CLI resuelve solo (hoy a la familia 5.5). */
 export const MODEL_ALIASES = ["haiku", "sonnet", "opus", "fable"] as const;
 

@@ -15,6 +15,7 @@ const PATHS = {
   puntos: <><circle cx="6" cy="12" r=".9" /><circle cx="12" cy="12" r=".9" /><circle cx="18" cy="12" r=".9" /></>,
   cerrar: <path d="M6 6l12 12M18 6 6 18" />,
   bien: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  abajo: <path d="m7 10 5 5 5-5" />,
   sigue: <path d="m9 6 6 6-6 6" />,
   personas: <><circle cx="9" cy="8.5" r="3.3" /><path d="M3 19.5a6 6 0 0 1 12 0M15.8 5.4a3.3 3.3 0 0 1 0 6.2M17.8 14.2a6 6 0 0 1 3.2 5.3" /></>,
   calendario: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,

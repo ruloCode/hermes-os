@@ -9,7 +9,10 @@ import { useVoiceConnect } from "@/hooks/useVoiceConnect";
 import { useDictation } from "@/state/DictationProvider";
 import { useFrentes } from "@/state/FrentesProvider";
 import { Button } from "@/components/ui/Button";
+import { getModelos, type ModelosChat } from "@/lib/frentes-api";
+import { Bandeja } from "./Adjuntos";
 import { Icon } from "./Icon";
+import { Menu } from "./Menu";
 
 /** Un texto largo y con muchas líneas es casi siempre una transcripción pegada. */
 const parecida = (t: string) => t.length > 2500 && t.split("\n").length > 15;
@@ -25,7 +28,14 @@ export function Compositor({ onTranscripcion }: { onTranscripcion: (text: string
   const d = useDictation();
   const f = useFrentes();
   const activo = f.list.find((x) => x.id === d.frente) ?? f.active;
-  if (d.estado !== "nada" && !d.spec) return <DictadoActivo nombre={activo?.nombre ?? "Hermes"} />;
+  if (d.estado !== "nada" && !d.spec) {
+    return (
+      <>
+        {activo && <Bandeja frente={activo.id} />}
+        <DictadoActivo nombre={activo?.nombre ?? "Hermes"} />
+      </>
+    );
+  }
   return <Escribir onTranscripcion={onTranscripcion} />;
 }
 
@@ -60,8 +70,13 @@ function Escribir({ onTranscripcion }: { onTranscripcion: (text: string) => void
     if (window.matchMedia("(min-width: 900px)").matches) ref.current?.focus();
   }, [id]);
 
+  const archivos = useRef<HTMLInputElement>(null);
+  const bandeja = f.adjuntos[id] ?? [];
+  const subiendo = bandeja.some((a) => a.estado === "subiendo");
+  const hayAlgo = !!text.trim() || bandeja.length > 0;
+  const puede = !subiendo && (!!text.trim() || bandeja.some((a) => a.subido));
   const send = () => {
-    if (text.trim() && f.send(text)) f.setBorrador(id, "");
+    if (f.send(text)) f.setBorrador(id, "");
   };
 
   return (
@@ -94,53 +109,110 @@ function Escribir({ onTranscripcion }: { onTranscripcion: (text: string) => void
           e.preventDefault();
           send();
         }}
-        className={`flex items-end gap-1.5 ${CAMPO}`}
+        className={CAMPO}
       >
-        <button type="button" onClick={() => onTranscripcion("")} aria-label="Agregar una junta: transcripción o audio" title="Agregar una junta: transcripción o audio" className={SUAVE}>
-          <Icon name="mas" size={20} />
-        </button>
-        <textarea
-          ref={ref}
-          rows={1}
-          value={text}
-          aria-label={`Mensaje para ${nombre}`}
-          onChange={(e) => f.setBorrador(id, e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+        <Bandeja frente={id} />
+        <div className="flex items-end gap-1.5">
+          <Menu
+            etiqueta="Agregar"
+            boton={<Icon name="mas" size={20} />}
+            clase={SUAVE}
+            opciones={[
+              { id: "archivos", texto: "Imágenes o archivos", nota: "También puedes pegarlos o arrastrarlos", onClick: () => archivos.current?.click() },
+              { id: "junta", texto: "Una junta que ya pasó", nota: "Su audio o su transcripción", onClick: () => onTranscripcion("") },
+            ]}
+          />
+          <input
+            ref={archivos}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              f.adjuntar(id, [...(e.target.files ?? [])]);
+              e.target.value = ""; // elegir el mismo archivo otra vez también cuenta
+              ref.current?.focus();
+            }}
+          />
+          <textarea
+            ref={ref}
+            rows={1}
+            value={text}
+            aria-label={`Mensaje para ${nombre}`}
+            onChange={(e) => f.setBorrador(id, e.target.value)}
+            onPaste={(e) => {
+              // Word y Excel copian texto Y una imagen de él: ahí vale el texto.
+              if (!e.clipboardData.files.length || e.clipboardData.getData("text/plain").trim()) return;
               e.preventDefault();
-              send();
-            }
-          }}
-          placeholder={`Escribe a ${nombre}`}
-          className="max-h-[200px] min-w-0 flex-1 resize-none self-center bg-transparent px-1.5 py-1 text-md leading-relaxed text-text outline-none placeholder:text-text-faint"
-        />
-        <button type="button" onClick={() => void d.empezar()} disabled={!!d.bloqueado} aria-label="Dictar" title={d.bloqueado ?? "Dictar (⌥ Espacio)"} className={SUAVE}>
-          <Icon name="mic" size={18} />
-        </button>
-        {busy ? (
-          <button type="button" onClick={f.stop} aria-label="Detener la respuesta" title="Detener la respuesta" className={FUERTE}>
-            <Icon name="parar" size={20} />
+              f.adjuntar(id, [...e.clipboardData.files]);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            placeholder={`Escribe a ${nombre}`}
+            className="max-h-[200px] min-w-0 flex-1 resize-none self-center bg-transparent px-1.5 py-1 text-md leading-relaxed text-text outline-none placeholder:text-text-faint"
+          />
+          <button type="button" onClick={() => void d.empezar()} disabled={!!d.bloqueado} aria-label="Dictar" title={d.bloqueado ?? "Dictar (⌥ Espacio)"} className={SUAVE}>
+            <Icon name="mic" size={18} />
           </button>
-        ) : text.trim() || !voz.configured ? (
-          <button type="submit" disabled={!text.trim()} aria-label="Enviar" title="Enviar (Enter)" className={FUERTE}>
-            <Icon name="enviar" size={18} />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => (enLlamada ? void voz.disconnect() : void voz.connect(scopePrompt ? { scopePrompt } : undefined))}
-            disabled={!enLlamada && !!d.bloqueado}
-            aria-label={enLlamada ? "Terminar la conversación de voz" : "Conversar por voz"}
-            title={enLlamada ? "Terminar la conversación de voz" : "Conversar por voz"}
-            className={enLlamada ? `${REDONDO} bg-red text-white hover:opacity-90` : FUERTE}
-          >
-            <Icon name={enLlamada ? "cerrar" : "onda"} size={20} />
-          </button>
-        )}
+          {busy ? (
+            <button type="button" onClick={f.stop} aria-label="Detener la respuesta" title="Detener la respuesta" className={FUERTE}>
+              <Icon name="parar" size={20} />
+            </button>
+          ) : hayAlgo || !voz.configured ? (
+            <button type="submit" disabled={!puede} aria-label="Enviar" title={subiendo ? "Espera a que suban los archivos" : "Enviar (Enter)"} className={FUERTE}>
+              <Icon name="enviar" size={18} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => (enLlamada ? void voz.disconnect() : void voz.connect(scopePrompt ? { scopePrompt } : undefined))}
+              disabled={!enLlamada && !!d.bloqueado}
+              aria-label={enLlamada ? "Terminar la conversación de voz" : "Conversar por voz"}
+              title={enLlamada ? "Terminar la conversación de voz" : "Conversar por voz"}
+              className={enLlamada ? `${REDONDO} bg-red text-white hover:opacity-90` : FUERTE}
+            >
+              <Icon name={enLlamada ? "cerrar" : "onda"} size={20} />
+            </button>
+          )}
+        </div>
       </form>
+      <div className="mt-1 flex min-h-8 items-center justify-end gap-3 px-2">
+        {d.bloqueado && <p className="min-w-0 flex-1 text-xs text-text-dim">{d.bloqueado}</p>}
+        {id && <Modelo frente={id} />}
+      </div>
       {voz.error && <p role="alert" className="mt-2 px-4 text-xs text-red">{voz.error}</p>}
-      {d.bloqueado && <p className="mt-2 px-4 text-xs text-text-dim">{d.bloqueado}</p>}
     </div>
+  );
+}
+
+/** Con qué modelo contesta este agente. Se puede cambiar a mitad de la conversación. */
+function Modelo({ frente }: { frente: string }) {
+  const f = useFrentes();
+  const [m, setM] = useState<ModelosChat | null>(null);
+  useEffect(() => {
+    getModelos().then(setM, () => undefined); // sin lista no hay nada que elegir
+  }, []);
+  if (!m) return null;
+  const actual = m.opciones.find((o) => o.id === f.modelos[frente]);
+  return (
+    <Menu
+      etiqueta={`Modelo: ${actual?.label ?? `automático, ${m.auto}`}`}
+      lado="derecha"
+      clase="flex h-8 cursor-pointer items-center gap-1 rounded-sm px-2 text-sm text-text-dim transition-colors hover:bg-hover hover:text-text"
+      boton={
+        <>
+          {actual?.label ?? m.auto}
+          <Icon name="abajo" size={14} />
+        </>
+      }
+      opciones={[
+        { id: "auto", texto: "Automático", nota: `Hoy es ${m.auto}`, elegida: !actual, onClick: () => f.setModelo(frente, null) },
+        ...m.opciones.map((o) => ({ id: o.id, texto: o.label, nota: o.note, elegida: o.id === actual?.id, onClick: () => f.setModelo(frente, o.id) })),
+      ]}
+    />
   );
 }
 
@@ -227,6 +299,7 @@ function Revisar({ nombre, onEnviar }: { nombre: string; onEnviar?: (text: strin
   const ref = useRef<HTMLTextAreaElement>(null);
   const espera = d.estado === "terminando";
   const busy = f.active?.id === d.frente && !!f.turno && !f.turno.terminado;
+  const subiendo = !onEnviar && (f.adjuntos[d.frente ?? ""] ?? []).some((a) => a.estado === "subiendo");
   const text = literal ? d.literal : d.texto;
   useEffect(() => {
     const el = ref.current;
@@ -312,7 +385,7 @@ function Revisar({ nombre, onEnviar }: { nombre: string; onEnviar?: (text: strin
         <button
           type="button"
           onClick={send}
-          disabled={espera || (busy && !onEnviar) || !text.trim()}
+          disabled={espera || subiendo || (busy && !onEnviar) || !text.trim()}
           aria-label={onEnviar ? "Pedir este cambio" : `Enviar a ${nombre}`}
           title={busy ? `${nombre} todavía está respondiendo` : onEnviar ? "Pedir este cambio (⌘ Enter)" : `Enviar a ${nombre} (⌘ Enter)`}
           className={FUERTE}

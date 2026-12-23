@@ -179,6 +179,10 @@ export async function streamChat(
     onTool?: (step: ChatToolStep) => void;
     /** Conversación de un frente: el agente lleva su sesión, sus repos y su alcance. */
     front?: string;
+    /** Ids de archivos ya subidos a ese frente. */
+    adjuntos?: string[];
+    /** Modelo elegido; sin él, el automático. */
+    modelo?: string;
   },
 ): Promise<void> {
   const headers: Record<string, string> = {
@@ -196,9 +200,10 @@ export async function streamChat(
     method: "POST",
     signal: opts?.signal,
     headers,
-    body: JSON.stringify({ messages, stream: true }),
+    body: JSON.stringify({ messages, stream: true, ...(opts?.adjuntos?.length ? { adjuntos: opts.adjuntos } : {}), ...(opts?.modelo ? { modelo: opts.modelo } : {}) }),
   });
 
+  if (response.status === 400) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? "Hermes no aceptó el mensaje.");
   if (!response.ok || !response.body) {
     throw new Error(
       `Hermes no responde (${response.status}). ¿Está corriendo el agent server en ${getHermesUrl()}?`,
