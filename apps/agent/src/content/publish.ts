@@ -50,7 +50,7 @@ export function providerStatuses(): PublishProviderStatus[] {
       configured: youtube.isConfigured(),
       hint: youtube.isConfigured()
         ? null
-        : "faltan GOOGLE_OAUTH_* en el .env — corre `pnpm --filter @hermes/agent google:auth`",
+        : "Google no está conectado: hazlo en Ajustes, Conectores",
     },
     {
       provider: "instagram",

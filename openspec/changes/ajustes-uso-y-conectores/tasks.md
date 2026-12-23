@@ -7,10 +7,11 @@
 - [x] 1.4 Sección Uso
 
 ## 2. Conectores que ya existen
-- [ ] 2.1 Registro, prueba con freno y estados, con tests
-- [ ] 2.2 Cortar los reintentos del calendario tras `invalid_grant`
-- [ ] 2.3 Lista y detalle
-- [ ] 2.4 Reconectar Google desde la interfaz; confirmar el modo de la app OAuth
+- [x] 2.1 Registro, prueba con freno y estados, con tests
+- [x] 2.2 Cortar los reintentos del calendario tras `invalid_grant`
+- [x] 2.3 Lista y detalle. Google es UN conector (un solo permiso para Calendar, Gmail y YouTube). «Quién lo usa» espera a la fase 4, cuando el servidor lo aplique
+- [x] 2.4a Reconectar Google desde la interfaz
+- [ ] 2.4b El dueño autoriza y confirma que la app OAuth está publicada («In production»)
 
 ## 3. Crear y editar agentes
 - [ ] 3.1 Rutas para crear y editar, validadas en `shared`

@@ -6,6 +6,7 @@
  * tocar las 4.000 líneas de index.ts.
  */
 import type { Hono } from "hono";
+import { mountConectoresRoutes } from "./conectores/index.js";
 import { mountEnglishReviewRoutes } from "./english/review-routes.js";
 import { mountFinanceTodayRoutes } from "./finance/today-routes.js";
 import { registerFrentesJobs } from "./frentes/jobs.js";
@@ -27,6 +28,7 @@ export function mountV6Routes(app: Hono): void {
   mountFocusWeeklyRoutes(app);
   mountPulseRoutes(app);
   mountFrentesRoutes(app);
+  mountConectoresRoutes(app);
 }
 
 /** Se llama junto a los demás registerJob: con HERMES_JOBS=off no corre nada. */

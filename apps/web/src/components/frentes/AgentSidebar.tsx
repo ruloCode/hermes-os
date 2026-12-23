@@ -14,6 +14,7 @@ import { ThemeToggle } from "@/components/shell/ThemeToggle";
 import { UiHandsChip } from "@/components/shell/UiHandsChip";
 import { VoiceDock } from "@/components/shell/VoiceDock";
 import { useHermesData } from "@/hooks/useHermesData";
+import { useConectores } from "@/lib/conectores";
 import { corta } from "@/lib/fechas";
 import { useFrentes } from "@/state/FrentesProvider";
 import { useLiveMeeting } from "@/state/LiveMeetingProvider";
@@ -40,6 +41,8 @@ export function AgentSidebar({
   const f = useFrentes();
   const live = useLiveMeeting();
   const { online } = useHermesData();
+  // Un permiso vencido no se nota hasta que hace falta: la barra lo dice antes.
+  const pendiente = useConectores(15 * 60_000).lista?.find((c) => c.estado === "atencion");
   const home = pathname === "/";
   const row = "flex h-10 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left text-sm transition-colors";
   const on = "bg-selected text-text";
@@ -171,13 +174,14 @@ export function AgentSidebar({
               type="button"
               onClick={() => {
                 onClose();
-                ws.setAjustes("general");
+                ws.setAjustes(pendiente ? "conectores" : "general");
               }}
-              aria-label="Ajustes"
-              title="Ajustes"
-              className="grid h-7 w-7 cursor-pointer place-items-center rounded-xs text-text-faint transition-colors hover:bg-hover hover:text-text"
+              aria-label={pendiente ? `Ajustes: ${pendiente.nombre} necesita algo de ti` : "Ajustes"}
+              title={pendiente ? `${pendiente.nombre} necesita algo de ti` : "Ajustes"}
+              className="relative grid h-7 w-7 cursor-pointer place-items-center rounded-xs text-text-faint transition-colors hover:bg-hover hover:text-text"
             >
               <Icon name="puntos" size={16} />
+              {pendiente && <span aria-hidden className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-amber" />}
             </button>
           </div>
         </div>

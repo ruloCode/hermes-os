@@ -1,18 +1,17 @@
 /**
  * Gmail API (SOLO lectura, scope gmail.readonly): listar y leer mensajes.
  *
- * Reusa el access token de Google que ya mintea el uploader de YouTube (un
- * solo consentimiento cubre calendario, YouTube y Gmail — ver
- * scripts/google-oauth.ts). Sin librería de Google: REST v1 por fetch.
+ * Usa el permiso compartido de google-auth.ts (un solo consentimiento cubre
+ * calendario, YouTube y Gmail). Sin librería de Google: REST v1 por fetch.
  * Si el refresh token es viejo (sin el scope), Gmail responde 403 y el error
- * lo dice para volver a correr `google:auth`.
+ * lo dice para volver a autorizar.
  */
-import { getAccessToken, isConfigured as googleConfigured } from "./content/providers/youtube.js";
+import { googleAuth } from "./google-auth.js";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 export function isConfigured(): boolean {
-  return googleConfigured();
+  return googleAuth.configurado();
 }
 
 export interface GmailMessage {
@@ -28,7 +27,7 @@ export interface GmailMessage {
 }
 
 async function gmailFetch<T>(path: string): Promise<T> {
-  const token = await getAccessToken();
+  const token = await googleAuth.accessToken();
   const res = await fetch(`${API}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(15_000),
@@ -38,7 +37,7 @@ async function gmailFetch<T>(path: string): Promise<T> {
     const scope = res.status === 403 && /insufficient|scope|has not been used|disabled/i.test(body);
     throw new Error(
       scope
-        ? "Gmail no autorizado: habilita la Gmail API en Google Cloud y vuelve a correr `pnpm --filter @hermes/agent google:auth`"
+        ? "Gmail no autorizado: habilita la Gmail API en Google Cloud y reconecta Google en Ajustes, Conectores"
         : `Gmail HTTP ${res.status} ${body.slice(0, 160)}`,
     );
   }

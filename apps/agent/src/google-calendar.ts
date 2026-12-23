@@ -4,55 +4,20 @@
  * en el edge de Google minutos u horas), la API refleja los cambios al instante
  * y devuelve los IDs reales de evento — necesarios para modificar/borrar.
  *
- * Auth: OAuth2 con refresh token (el agente actúa como el usuario). Sin librería
- * de Google: se piden access tokens por fetch al token endpoint y se llaman los
- * endpoints REST v3 directamente. Si faltan credenciales, isConfigured()=false y
- * el resto del sistema cae al feed ICS.
+ * Auth: el permiso compartido de google-auth.ts (el agente actúa como el
+ * usuario). Sin librería de Google: REST v3 por fetch. Si faltan credenciales,
+ * isConfigured()=false y el resto del sistema cae al feed ICS.
  */
 import type { CalendarEvent } from "@hermes/shared";
 import { env } from "./env.js";
+import { googleAuth } from "./google-auth.js";
 
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API_BASE = "https://www.googleapis.com/calendar/v3";
 
-export function isConfigured(): boolean {
-  return Boolean(
-    env.GOOGLE_OAUTH_CLIENT_ID &&
-      env.GOOGLE_OAUTH_CLIENT_SECRET &&
-      env.GOOGLE_OAUTH_REFRESH_TOKEN,
-  );
-}
-
-// ── Access token (cacheado hasta ~1 min antes de expirar) ──────────────
-let tokenCache: { token: string; expMs: number } | null = null;
-
-async function getAccessToken(): Promise<string> {
-  if (tokenCache && Date.now() < tokenCache.expMs) return tokenCache.token;
-  const res = await fetch(TOKEN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: env.GOOGLE_OAUTH_CLIENT_ID,
-      client_secret: env.GOOGLE_OAUTH_CLIENT_SECRET,
-      refresh_token: env.GOOGLE_OAUTH_REFRESH_TOKEN,
-      grant_type: "refresh_token",
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new Error(`OAuth token HTTP ${res.status} ${detail.slice(0, 200)}`);
-  }
-  const json = (await res.json()) as { access_token: string; expires_in: number };
-  tokenCache = {
-    token: json.access_token,
-    expMs: Date.now() + (json.expires_in - 60) * 1000,
-  };
-  return json.access_token;
-}
+export const isConfigured = googleAuth.configurado;
 
 async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  const token = await getAccessToken();
+  const token = await googleAuth.accessToken();
   return fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {

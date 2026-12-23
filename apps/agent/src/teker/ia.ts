@@ -54,6 +54,19 @@ export function sseContent(raw: string): string {
 
 export type TekerAnswer = { ok: true; text: string; model: TekerModel } | { ok: false; error: string };
 
+/** Lectura mínima (lista de modelos) para saber si la llave sirve, sin gastar una pregunta. */
+export async function probarTekerIa(): Promise<"bien" | "rechazada"> {
+  const res = await fetch(`${env.TEKER_IA_URL.trim().replace(/\/+$/, "")}/api/models`, {
+    headers: { Authorization: `Bearer ${env.TEKER_IA_API_KEY.trim()}` },
+    signal: AbortSignal.timeout(8_000),
+  }).catch(() => {
+    throw new Error("El servidor no responde.");
+  });
+  if (res.status === 401 || res.status === 403) return "rechazada";
+  if (!res.ok) throw new Error(`El servidor respondió ${res.status}.`);
+  return "bien";
+}
+
 export type TekerTurn = { role: "user" | "assistant"; content: string };
 
 /**

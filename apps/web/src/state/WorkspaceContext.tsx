@@ -31,7 +31,7 @@ export type CenterTab =
   | "claude";
 
 /** Secciones de la ventana de Ajustes (AjustesDialog). */
-export type SeccionAjustes = "general" | "agentes" | "uso";
+export type SeccionAjustes = "general" | "agentes" | "conectores" | "uso";
 
 interface Workspace {
   // Tab central (los paneles quedan montados y se alternan con hidden).

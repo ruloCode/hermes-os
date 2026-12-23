@@ -34,6 +34,21 @@ async function gql<T>(query: string, variables?: Record<string, unknown>): Promi
   return json.data as T;
 }
 
+/** Lectura mínima para saber si la llave sirve: el nombre del dueño, o "rechazada". */
+export async function linearViewer(): Promise<string> {
+  const res = await fetch(LINEAR_API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: env.LINEAR_API_KEY },
+    body: JSON.stringify({ query: "{ viewer { name organization { name } } }" }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (res.status === 401 || res.status === 403) return "rechazada";
+  const j = (await res.json().catch(() => null)) as { data?: { viewer?: { organization?: { name?: string } } }; errors?: { extensions?: { type?: string } }[] } | null;
+  if (j?.errors?.some((e) => /authentication/i.test(e.extensions?.type ?? ""))) return "rechazada";
+  if (!res.ok || !j?.data?.viewer) throw new Error(`Linear respondió ${res.status}.`);
+  return j.data.viewer.organization?.name ?? "";
+}
+
 export type LinearTeam = { id: string; key: string; name: string };
 
 let teamsCache: { at: number; teams: LinearTeam[] } | null = null;

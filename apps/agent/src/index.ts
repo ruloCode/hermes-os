@@ -32,6 +32,7 @@ import { startSystemSampler, getSystemMetrics } from "./system.js";
 import { getWeather } from "./weather.js";
 import { getUpcomingCalendar, invalidateCalendarCache } from "./calendar.js";
 import * as gcal from "./google-calendar.js";
+import { PermisoGoogleVencido } from "./google-auth.js";
 import { registerJob, listJobs } from "./jobs.js";
 import { indexableRepos, readCodeGraph3D, updateCodeGraph } from "./code-graph.js";
 import {
@@ -3208,7 +3209,7 @@ interface CreateEventBody {
 }
 app.post("/tools/create_event", async (c) => {
   if (!gcal.isConfigured())
-    return c.json({ ok: false, error: "Google Calendar no está conectado (falta el OAuth)." });
+    return c.json({ ok: false, error: "Google no está conectado. Conéctalo en Ajustes, Conectores." });
   const b = await c.req.json<CreateEventBody>().catch(() => ({}) as CreateEventBody);
   if (!b.title?.trim() || !b.start?.trim())
     return c.json({ ok: false, error: "Necesito al menos un título y una fecha/hora." }, 400);
@@ -3229,7 +3230,7 @@ app.post("/tools/create_event", async (c) => {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[hermes] create_event", msg);
-    return c.json({ ok: false, error: "No pude crear el evento en Google Calendar." });
+    return c.json({ ok: false, error: err instanceof PermisoGoogleVencido ? err.message : "No pude crear el evento en Google Calendar." });
   }
 });
 
@@ -3245,7 +3246,7 @@ interface UpdateEventBody {
 }
 app.post("/tools/update_event", async (c) => {
   if (!gcal.isConfigured())
-    return c.json({ ok: false, error: "Google Calendar no está conectado (falta el OAuth)." });
+    return c.json({ ok: false, error: "Google no está conectado. Conéctalo en Ajustes, Conectores." });
   const b = await c.req.json<UpdateEventBody>().catch(() => ({}) as UpdateEventBody);
   if (!b.event_id?.trim())
     return c.json({ ok: false, error: "Falta el event_id (búscalo antes con find_events)." }, 400);
@@ -3266,13 +3267,13 @@ app.post("/tools/update_event", async (c) => {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[hermes] update_event", msg);
-    return c.json({ ok: false, error: "No pude modificar el evento." });
+    return c.json({ ok: false, error: err instanceof PermisoGoogleVencido ? err.message : "No pude modificar el evento." });
   }
 });
 
 app.post("/tools/cancel_event", async (c) => {
   if (!gcal.isConfigured())
-    return c.json({ ok: false, error: "Google Calendar no está conectado (falta el OAuth)." });
+    return c.json({ ok: false, error: "Google no está conectado. Conéctalo en Ajustes, Conectores." });
   const b = await c.req
     .json<{ event_id?: string; title?: string }>()
     .catch(() => ({}) as { event_id?: string; title?: string });
@@ -3287,13 +3288,13 @@ app.post("/tools/cancel_event", async (c) => {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[hermes] cancel_event", msg);
-    return c.json({ ok: false, error: "No pude cancelar el evento." });
+    return c.json({ ok: false, error: err instanceof PermisoGoogleVencido ? err.message : "No pude cancelar el evento." });
   }
 });
 
 app.post("/tools/find_events", async (c) => {
   if (!gcal.isConfigured())
-    return c.json({ ok: false, error: "Google Calendar no está conectado (falta el OAuth)." });
+    return c.json({ ok: false, error: "Google no está conectado. Conéctalo en Ajustes, Conectores." });
   const b = await c.req
     .json<{ query?: string; days_ahead?: number }>()
     .catch(() => ({}) as { query?: string; days_ahead?: number });
@@ -3315,7 +3316,7 @@ app.post("/tools/find_events", async (c) => {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("[hermes] find_events", msg);
-    return c.json({ ok: false, error: "No pude buscar en el calendario." });
+    return c.json({ ok: false, error: err instanceof PermisoGoogleVencido ? err.message : "No pude buscar en el calendario." });
   }
 });
 

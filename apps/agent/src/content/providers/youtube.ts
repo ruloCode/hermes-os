@@ -18,9 +18,8 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import { basename } from "node:path";
-import { env } from "../../env.js";
+import { googleAuth } from "../../google-auth.js";
 
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos";
 const API_URL = "https://www.googleapis.com/youtube/v3/videos";
 
@@ -30,46 +29,9 @@ const CATEGORY_ID = "28";
 const TITLE_MAX = 100;
 const DESC_MAX = 5000;
 
-export function isConfigured(): boolean {
-  return Boolean(
-    env.GOOGLE_OAUTH_CLIENT_ID &&
-      env.GOOGLE_OAUTH_CLIENT_SECRET &&
-      env.GOOGLE_OAUTH_REFRESH_TOKEN,
-  );
-}
-
-// ── Access token (cacheado hasta ~1 min antes de expirar) ──────────────
-// Exportado: youtube-analytics.ts (bucle de resultados) usa el MISMO token.
-let tokenCache: { token: string; expMs: number } | null = null;
-
-export async function getAccessToken(): Promise<string> {
-  if (tokenCache && Date.now() < tokenCache.expMs) return tokenCache.token;
-  const res = await fetch(TOKEN_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: env.GOOGLE_OAUTH_CLIENT_ID,
-      client_secret: env.GOOGLE_OAUTH_CLIENT_SECRET,
-      refresh_token: env.GOOGLE_OAUTH_REFRESH_TOKEN,
-      grant_type: "refresh_token",
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const body = await res.text();
-  if (!res.ok) {
-    // invalid_grant = el refresh token murió (revocado, o la pantalla de
-    // consentimiento volvió a "Testing" y Google lo caduca a los 7 días).
-    const dead = body.includes("invalid_grant");
-    throw new Error(
-      dead
-        ? "el refresh token de Google ya no sirve — vuelve a correr `pnpm --filter @hermes/agent google:auth` y revisa que la pantalla de consentimiento esté en In production"
-        : `OAuth HTTP ${res.status} ${body.slice(0, 160)}`,
-    );
-  }
-  const json = JSON.parse(body) as { access_token: string; expires_in: number };
-  tokenCache = { token: json.access_token, expMs: Date.now() + (json.expires_in - 60) * 1000 };
-  return json.access_token;
-}
+export const isConfigured = googleAuth.configurado;
+/** youtube-analytics.ts y google-gmail.ts usan el MISMO permiso. */
+export const getAccessToken = googleAuth.accessToken;
 
 /** Descripción de un error de la API de Google, en una línea legible. */
 function apiError(status: number, body: string): string {

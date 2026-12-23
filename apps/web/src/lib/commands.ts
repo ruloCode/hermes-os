@@ -241,6 +241,13 @@ export const COMMANDS: HermesCommand[] = [
     run: (ctx) => ctx.openAjustes("general"),
   },
   {
+    id: "ver-conectores",
+    label: "Conectores",
+    slash: "/conectores",
+    hint: "Google, Linear y los demás servicios: si funcionan y qué pueden hacer",
+    run: (ctx) => ctx.openAjustes("conectores"),
+  },
+  {
     id: "ver-uso",
     label: "Uso del plan",
     slash: "/uso",

@@ -1,6 +1,6 @@
 # Ajustes en una ventana: uso, conectores y crear agente
 
-Fecha: 2026-12-22 · Estado: **diseño aprobado; fase 1 (ventana y Uso) implementada, fases 2 a 4 pendientes**
+Fecha: 2026-12-22 · Estado: **diseño aprobado; fases 1 (ventana y Uso) y 2 (conectores que ya existen) implementadas, 3 y 4 pendientes**
 Pantallas: tablero de Matiz `hermes-v7-ajustes-uso-y-conectores`
 
 ## Why

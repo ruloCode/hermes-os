@@ -114,7 +114,7 @@ export async function metricsSweep(): Promise<MetricsSweepResult | null> {
     // El caso típico: token consentido antes de ampliar scopes → falta
     // youtube.readonly. Se dice en el resultado del job, no solo en el log.
     result.dataError = /insufficient/i.test(String(err))
-      ? "el token de Google no tiene youtube.readonly — corre `pnpm --filter @hermes/agent google:auth` y pega el refresh token nuevo"
+      ? "el token de Google no tiene youtube.readonly — reconecta Google en Ajustes, Conectores"
       : String(err).slice(0, 160);
     console.error("[content] metrics data-api:", String(err).slice(0, 160));
   }
@@ -221,8 +221,8 @@ export async function getPieceMetrics(pieceId: number): Promise<PieceMetrics | n
     hint: rows.length
       ? null
       : available
-        ? "sin datos todavía — el sync corre cada 6 h; si AUTOMATIZACIONES marca scopes faltantes, corre `pnpm --filter @hermes/agent google:auth`"
-        : "faltan GOOGLE_OAUTH_* en el .env — corre `pnpm --filter @hermes/agent google:auth`",
+        ? "sin datos todavía — el sync corre cada 6 h; si AUTOMATIZACIONES marca scopes faltantes, reconecta Google en Ajustes, Conectores"
+        : "Google no está conectado: hazlo en Ajustes, Conectores",
   };
 }
 

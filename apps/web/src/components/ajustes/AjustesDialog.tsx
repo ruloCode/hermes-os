@@ -11,11 +11,13 @@ import { Segmented } from "@/components/ui/Segmented";
 import { useFrentes } from "@/state/FrentesProvider";
 import { useTheme, type ThemePref } from "@/state/ThemeProvider";
 import { useWorkspace, type SeccionAjustes } from "@/state/WorkspaceContext";
+import { Conectores } from "./Conectores";
 import { Uso } from "./Uso";
 
 const SECCIONES: { id: SeccionAjustes; nombre: string }[] = [
   { id: "general", nombre: "General" },
   { id: "agentes", nombre: "Agentes" },
+  { id: "conectores", nombre: "Conectores" },
   { id: "uso", nombre: "Uso" },
 ];
 
@@ -58,7 +60,7 @@ function Ventana({ seccion }: { seccion: SeccionAjustes }) {
       <div className="flex h-full max-[699px]:flex-col">
         <nav
           aria-label="Ajustes"
-          className="flex w-[216px] shrink-0 flex-col gap-1 border-r border-line p-3 pt-4 max-[699px]:order-2 max-[699px]:w-full max-[699px]:flex-row max-[699px]:border-r-0 max-[699px]:border-b max-[699px]:px-4 max-[699px]:pt-0"
+          className="flex w-[216px] shrink-0 flex-col gap-1 border-r border-line p-3 pt-4 max-[699px]:order-2 max-[699px]:w-full max-[699px]:flex-row max-[699px]:border-r-0 max-[699px]:overflow-x-auto max-[699px]:border-b max-[699px]:px-4 max-[699px]:pt-0"
         >
           {SECCIONES.map((s) => (
             <button
@@ -91,6 +93,7 @@ function Ventana({ seccion }: { seccion: SeccionAjustes }) {
           <div className="min-h-0 flex-1 overflow-y-auto px-10 pt-2 pb-10 max-[699px]:order-3 max-[699px]:px-5 max-[699px]:pt-6">
             {seccion === "general" && <General />}
             {seccion === "agentes" && <Agentes />}
+            {seccion === "conectores" && <Conectores />}
             {seccion === "uso" && <Uso />}
           </div>
         </div>

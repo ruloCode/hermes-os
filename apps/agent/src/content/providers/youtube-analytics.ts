@@ -7,7 +7,7 @@
  * Comparte el token OAuth del provider de subida (providers/youtube.ts) —
  * mismo refresh token, un scope más: `yt-analytics.readonly`. Si el token
  * vigente no lo tiene, la API responde 403 y aquí se traduce a un error
- * ACCIONABLE (re-correr `pnpm google:auth`); el sync degrada sin romper nada
+ * ACCIONABLE (reconectar Google en Ajustes); el sync degrada sin romper nada
  * y la Data API (youtube.readonly, ya consentido) sigue dando el acumulado.
  *
  * Docs: https://developers.google.com/youtube/analytics/reference/reports/query
@@ -58,7 +58,7 @@ function scopeError(body: string): AnalyticsScopeError {
       "la YouTube Analytics API está deshabilitada en el proyecto GCP — habilítala (1 clic): https://console.developers.google.com/apis/api/youtubeanalytics.googleapis.com/overview?project=495604530384",
     );
   return new AnalyticsScopeError(
-    "falta el scope yt-analytics.readonly en el token de Google — vuelve a correr `pnpm --filter @hermes/agent google:auth` y pega el refresh token nuevo",
+    "falta el scope yt-analytics.readonly en el token de Google — reconecta Google en Ajustes, Conectores",
   );
 }
 

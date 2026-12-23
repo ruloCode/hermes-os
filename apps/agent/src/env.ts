@@ -94,7 +94,7 @@ export const env = {
   // (Open-Meteo sin API key; defaults: Medellín).
   GOOGLE_CALENDAR_ICS_URL: process.env.GOOGLE_CALENDAR_ICS_URL || "",
   // Google Calendar API (escritura por voz: crear/mover/borrar eventos). OAuth2
-  // con refresh token; se obtiene una vez con `pnpm --filter @hermes/agent google:auth`.
+  // con refresh token; se obtiene en Ajustes → Conectores (el del .env es respaldo).
   // Si falta cualquiera de los tres, la escritura se desactiva y la lectura cae
   // al feed ICS. GOOGLE_CALENDAR_ID: "primary" u otro id; TZ para eventos nuevos.
   GOOGLE_OAUTH_CLIENT_ID: process.env.GOOGLE_OAUTH_CLIENT_ID || "",

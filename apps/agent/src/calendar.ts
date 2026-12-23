@@ -17,6 +17,7 @@ import type { CalendarResponse, VEvent } from "node-ical";
 import type { CalendarEvent, UpcomingCalendar } from "@hermes/shared";
 import { env } from "./env.js";
 import * as gcal from "./google-calendar.js";
+import { PermisoGoogleVencido } from "./google-auth.js";
 
 const CACHE_TTL_MS = 5 * 60_000;
 const FETCH_TIMEOUT_MS = 15_000;
@@ -265,7 +266,8 @@ async function getFromApi(
     apiCache.set(key, { data: events, fetchedAt, atMs: Date.now() });
     return { configured: true, fetchedAt, stale: false, events };
   } catch (err) {
-    console.error("[hermes] calendar API", err instanceof Error ? err.message : String(err));
+    // El permiso vencido ya se avisó una vez y se ve en Ajustes: aquí llenaría el log.
+    if (!(err instanceof PermisoGoogleVencido)) console.error("[hermes] calendar API", err instanceof Error ? err.message : String(err));
     if (hit) return { configured: true, fetchedAt: hit.fetchedAt, stale: true, events: hit.data };
     return null; // sin cache → el caller intenta el ICS
   }
