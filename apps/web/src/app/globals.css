@@ -492,6 +492,26 @@ html[data-theme-transition] *::after {
     border-left: 3px solid var(--line-bright);
     color: var(--text-dim);
   }
+  .md-table {
+    margin: 0.7em 0;
+    overflow-x: auto;
+  }
+  .md-table table {
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .md-table th,
+  .md-table td {
+    padding: 8px 20px 8px 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+  .md-table th {
+    color: var(--text-dim);
+    font-weight: 500;
+  }
   .md-hr {
     margin: 1.1em 0;
     border: none;

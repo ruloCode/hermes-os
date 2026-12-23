@@ -13,6 +13,8 @@ export interface ChatSessionKeyInput {
   project?: string;
   /** Candado de finanzas del teléfono: cambia las tools que existen. */
   disallowedTools?: string[];
+  /** Apps conectadas de este agente: cambian las tools que existen. */
+  apps?: string[];
 }
 
 /**
@@ -22,7 +24,7 @@ export interface ChatSessionKeyInput {
  */
 export function chatSessionKey(k: ChatSessionKeyInput): string {
   const locked = [...(k.disallowedTools ?? [])].sort().join(",");
-  return [k.clientId, k.profile, k.model, (k.project ?? "").toLowerCase(), locked].join("\u0000");
+  return [k.clientId, k.profile, k.model, (k.project ?? "").toLowerCase(), locked, [...(k.apps ?? [])].sort().join(",")].join("\u0000");
 }
 
 export const CHAT_SESSION_IDLE_MS = 10 * 60_000;

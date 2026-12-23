@@ -8,7 +8,7 @@ const PATHS = {
   onda: <path d="M4 11v2M8 8v8M12 5v14M16 8v8M20 11v2" />,
   enviar: <path d="M12 19V5M6 11l6-6 6 6" />,
   pausa: <path d="M9 6v12M15 6v12" />,
-  seguir: <path d="M8 5.5v13l10.500-6.500z" />,
+  seguir: <path d="M8 5.5v13l10.5-6.5z" />,
   parar: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" />,
   volver: <path d="m15 18-6-6 6-6" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
@@ -18,6 +18,9 @@ const PATHS = {
   abajo: <path d="m7 10 5 5 5-5" />,
   sigue: <path d="m9 6 6 6-6 6" />,
   personas: <><circle cx="9" cy="8.5" r="3.3" /><path d="M3 19.5a6 6 0 0 1 12 0M15.8 5.4a3.3 3.3 0 0 1 0 6.2M17.8 14.2a6 6 0 0 1 3.2 5.3" /></>,
+  servidor: <><rect x="4" y="4.5" width="16" height="6.5" rx="2" /><rect x="4" y="13" width="16" height="6.5" rx="2" /><path d="M7.5 7.75h.01M7.5 16.25h.01M12 7.75h4.5M12 16.25h4.5" /></>,
+  luz: <><path d="M9 17.5h6M10 20.5h4" /><path d="M8.8 14.5a6 6 0 1 1 6.4 0c-.6.4-.7.9-.7 1.5h-5c0-.6-.1-1.1-.7-1.5z" /></>,
+  tv: <><rect x="3.5" y="5" width="17" height="11.5" rx="2" /><path d="M9 20h6" /></>,
   calendario: <><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></>,
 } as const;
 

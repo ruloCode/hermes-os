@@ -1,6 +1,6 @@
 /**
- * Autorizar Google en el navegador. El redirect registrado en Google Cloud es
- * http://localhost:<puerto>/oauth2callback, así que hay que hacerlo en la misma
+ * Autorizar un servicio en el navegador (Google y las apps de apps.ts). El
+ * redirect registrado es http://localhost:<puerto><ruta>, así que hay que hacerlo en la misma
  * máquina que corre el agente. El servidor vive solo mientras se espera la
  * respuesta (5 min) y solo escucha en loopback. `state` descarta cualquier
  * callback que no salió de aquí.
@@ -17,8 +17,14 @@ export function crearConsentimiento(o: {
   canjear: (code: string, redirectUri: string) => Promise<void>;
   alTerminar?: (error: string | null) => void;
   esperaMs?: number;
+  nombre?: string;
+  ruta?: string;
+  /** Dirección del servicio a la que hay que ir; sin él, la de Google. */
+  direccion?: (state: string, redirectUri: string) => Promise<string>;
 }) {
-  const redirectUri = `http://localhost:${o.puerto}/oauth2callback`;
+  const nombre = o.nombre ?? "Google";
+  const ruta = o.ruta ?? "/oauth2callback";
+  const redirectUri = `http://localhost:${o.puerto}${ruta}`;
   let vivo: { server: Server; state: string; timer: NodeJS.Timeout } | null = null;
   let error: string | null = null;
 
@@ -42,7 +48,7 @@ export function crearConsentimiento(o: {
     autorizando: () => vivo !== null,
     ultimoError: () => error,
     cerrar,
-    /** Abre la espera y devuelve la dirección de Google a la que hay que ir. */
+    /** Abre la espera y devuelve la dirección a la que hay que ir. */
     async iniciar(): Promise<string> {
       await cerrar();
       error = null;
@@ -56,14 +62,14 @@ export function crearConsentimiento(o: {
               `<body style="font:16px/1.5 system-ui;display:grid;place-items:center;min-height:90vh;margin:0"><p>${texto}</p></body></html>`,
           );
         };
-        if (url.pathname !== "/oauth2callback") return responder(404, "No hay nada aquí.");
+        if (url.pathname !== ruta) return responder(404, "No hay nada aquí.");
         if (vivo?.state !== state || !igual(url.searchParams.get("state") ?? "", state)) {
           return responder(400, "Esta autorización no salió de Hermes o ya venció. Vuelve a intentarlo desde Ajustes.");
         }
         clearTimeout(vivo.timer);
         const code = url.searchParams.get("code");
         let fallo: string | null = null;
-        if (!code) fallo = "No diste el permiso en Google.";
+        if (!code) fallo = `No diste el permiso en ${nombre}.`;
         else {
           try {
             await o.canjear(code, redirectUri);
@@ -71,7 +77,7 @@ export function crearConsentimiento(o: {
             fallo = err instanceof Error ? err.message : String(err);
           }
         }
-        responder(200, fallo ? "No se pudo conectar. Vuelve a Hermes para ver el motivo." : "Google quedó conectado. Ya puedes cerrar esta pestaña.");
+        responder(200, fallo ? "No se pudo conectar. Vuelve a Hermes para ver el motivo." : `${nombre} quedó conectado. Ya puedes cerrar esta pestaña.`);
         res.on("finish", () => void cerrar());
         terminar(fallo);
       });
@@ -83,10 +89,18 @@ export function crearConsentimiento(o: {
       });
       const timer = setTimeout(() => {
         void cerrar();
-        terminar("Pasaron 5 minutos sin respuesta de Google.");
+        terminar(`Pasaron 5 minutos sin respuesta de ${nombre}.`);
       }, o.esperaMs ?? ESPERA_MS);
       timer.unref();
       vivo = { server, state, timer };
+      if (o.direccion) {
+        try {
+          return await o.direccion(state, redirectUri);
+        } catch (err) {
+          await cerrar();
+          throw err;
+        }
+      }
       return `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({
         client_id: o.clientId,
         redirect_uri: redirectUri,

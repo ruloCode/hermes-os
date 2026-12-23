@@ -89,6 +89,13 @@ function renderInline(text: string, kp: string): ReactNode[] {
 
 const SPECIAL = /^(#{1,6})\s|^```|^>\s?|^\s*[-*+]\s+|^\s*\d+\.\s+|^(-{3,}|\*{3,}|_{3,})\s*$/;
 
+/** Celdas de «| a | b |»; una barra escapada (\|) es texto. */
+const celdas = (l: string) =>
+  l.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+/** Una tabla empieza donde la línea siguiente es «|---|---|». */
+const esTabla = (lines: string[], i: number) =>
+  !!lines[i]?.includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1] ?? "") && lines[i + 1].includes("|");
+
 export function Markdown({ source, project }: { source: string; project?: string }) {
   const lines = source.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
@@ -127,6 +134,30 @@ export function Markdown({ source, project }: { source: string; project?: string
         </Tag>,
       );
       i++;
+      continue;
+    }
+
+    // Tabla
+    if (esTabla(lines, i)) {
+      const k = key++;
+      const cabeza = celdas(line);
+      const filas: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) filas.push(celdas(lines[i++]));
+      blocks.push(
+        <div key={k} className="md-table" tabIndex={0} role="region" aria-label="Tabla">
+          <table>
+            <thead>
+              <tr>{cabeza.map((c, n) => <th key={n}>{renderInline(c, `t${k}h${n}`)}</th>)}</tr>
+            </thead>
+            <tbody>
+              {filas.map((f, r) => (
+                <tr key={r}>{cabeza.map((_, n) => <td key={n}>{renderInline(f[n] ?? "", `t${k}r${r}c${n}`)}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
       continue;
     }
 
@@ -196,7 +227,7 @@ export function Markdown({ source, project }: { source: string; project?: string
 
     // Párrafo (junta líneas consecutivas no especiales)
     const buf: string[] = [];
-    while (i < lines.length && !/^\s*$/.test(lines[i]) && !SPECIAL.test(lines[i])) {
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !SPECIAL.test(lines[i]) && !(buf.length && esTabla(lines, i))) {
       buf.push(lines[i++]);
     }
     const k = key++;

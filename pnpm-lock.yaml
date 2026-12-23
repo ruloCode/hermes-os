@@ -26,6 +26,9 @@ importers:
       '@jitsi/robotjs':
         specifier: ^0.6.24
         version: 0.6.24
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.29.0
+        version: 1.29.0(zod@4.4.3)
       '@supabase/supabase-js':
         specifier: ^2.112.4
         version: 2.112.4

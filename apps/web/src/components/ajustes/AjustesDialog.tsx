@@ -55,7 +55,7 @@ function Ventana({ seccion }: { seccion: SeccionAjustes }) {
       // Esc cierra la ventana y nada más (los atajos globales también lo escuchan).
       onKeyDown={(e) => e.key === "Escape" && e.stopPropagation()}
       onMouseDown={(e) => e.target === ref.current && cerrar()}
-      className="m-auto h-[min(720px,calc(100dvh-48px))] max-h-none w-[min(960px,calc(100vw-48px))] max-w-none overflow-hidden rounded-xl border border-line bg-panel p-0 text-text shadow-[var(--shadow-pop)] backdrop:bg-black/50 max-[699px]:h-dvh max-[699px]:w-screen max-[699px]:rounded-none max-[699px]:border-0"
+      className="m-auto h-[min(780px,calc(100dvh-48px))] max-h-none w-[min(1080px,calc(100vw-48px))] max-w-none overflow-hidden rounded-xl border border-line bg-panel p-0 text-text shadow-[var(--shadow-pop)] backdrop:bg-black/50 max-[699px]:h-dvh max-[699px]:w-screen max-[699px]:rounded-none max-[699px]:border-0"
     >
       <div className="flex h-full max-[699px]:flex-col">
         <nav

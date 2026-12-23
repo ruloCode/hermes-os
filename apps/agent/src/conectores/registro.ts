@@ -3,26 +3,35 @@
  * lectura barata con freno; un permiso rechazado queda quieto hasta que alguien
  * lo reconecte (`olvidar`).
  */
-import type { ConectorView, EstadoConector } from "@hermes/shared";
+import type { BloqueConector, ConectorDetalle, ConectorView, EstadoConector, HerramientaConector } from "@hermes/shared";
 
 /** El servicio respondió que NO: insistir no sirve. Cualquier otro error es «caído». */
 export class PermisoRechazado extends Error {}
 
-export interface Conector extends Pick<ConectorView, "id" | "nombre" | "resumen" | "puede" | "conectar"> {
+export interface Conector extends Pick<ConectorView, "id" | "nombre" | "resumen" | "categoria" | "puede" | "conectar"> {
   /** null = listo para probar; texto = qué falta; "oculto" = en esta máquina no aplica. */
   falta(): string | null | "oculto" | Promise<string | null | "oculto">;
   /** Lanza si no funciona; devuelve algo que valga la pena decir (la cuenta) o null. */
   probar(): Promise<string | null>;
   frenoMs?: number;
   autorizando?(): boolean;
+  /** Por qué no terminó la última autorización. */
+  error?(): string | null;
+  /** Quién lo usa; sin él, todos. */
+  agentes?(): string[];
+  eligeAgentes?: boolean;
+  herramientas?(): HerramientaConector[];
+  /** Datos de la última prueba. */
+  bloques?(): BloqueConector[];
 }
 
 type Prueba = { estado: EstadoConector; detalle: string | null; atMs: number };
 
 export const FRENO_MS = 10 * 60_000;
 
-export function crearRegistro(conectores: Conector[], o: { now?: () => number; limiteMs?: number } = {}) {
+export function crearRegistro(fuente: Conector[] | (() => Conector[]), o: { now?: () => number; limiteMs?: number } = {}) {
   const now = o.now ?? Date.now;
+  const todos = () => (typeof fuente === "function" ? fuente() : fuente);
   const limite = o.limiteMs ?? 10_000;
   const pruebas = new Map<string, Prueba>();
   const enCurso = new Map<string, Promise<Prueba>>();
@@ -59,36 +68,45 @@ export function crearRegistro(conectores: Conector[], o: { now?: () => number; l
       });
       enCurso.set(c.id, job);
     }
-    return job;
+    // Vencida pero conocida: se contesta con ella y la nueva llega en la próxima lectura.
+    return p ?? job;
+  }
+
+  async function vista(c: Conector): Promise<ConectorView | null> {
+    const falta = await c.falta();
+    if (falta === "oculto") return null;
+    const p = falta ? null : await prueba(c);
+    return {
+      id: c.id,
+      nombre: c.nombre,
+      resumen: c.resumen,
+      categoria: c.categoria,
+      puede: c.puede,
+      conectar: c.conectar,
+      estado: p?.estado ?? "sin-configurar",
+      detalle: p ? p.detalle : falta,
+      comprobado: p ? new Date(p.atMs).toISOString() : null,
+      autorizando: c.autorizando?.() ?? false,
+      error: c.error?.() ?? null,
+      agentes: c.agentes?.() ?? null,
+      eligeAgentes: c.eligeAgentes ?? false,
+    };
   }
 
   return {
     async ver(): Promise<ConectorView[]> {
-      const vistas = await Promise.all(
-        conectores.map(async (c): Promise<ConectorView | null> => {
-          const falta = await c.falta();
-          if (falta === "oculto") return null;
-          const p = falta ? null : await prueba(c);
-          return {
-            id: c.id,
-            nombre: c.nombre,
-            resumen: c.resumen,
-            puede: c.puede,
-            conectar: c.conectar,
-            estado: p?.estado ?? "sin-configurar",
-            detalle: p ? p.detalle : falta,
-            comprobado: p ? new Date(p.atMs).toISOString() : null,
-            autorizando: c.autorizando?.() ?? false,
-          };
-        }),
-      );
-      return vistas.filter((v) => v !== null);
+      return (await Promise.all(todos().map(vista))).filter((v) => v !== null);
+    },
+    async detalle(id: string): Promise<ConectorDetalle | null> {
+      const c = todos().find((x) => x.id === id);
+      const conector = c && (await vista(c));
+      return conector ? { conector, herramientas: c.herramientas?.() ?? [], bloques: c.bloques?.() ?? [] } : null;
     },
     /** La próxima lectura vuelve a probar. false = no existe. */
     olvidar(id: string): boolean {
       pruebas.delete(id);
       enCurso.delete(id);
-      return conectores.some((c) => c.id === id);
+      return todos().some((c) => c.id === id);
     },
   };
 }

@@ -142,7 +142,7 @@ describe("autorizar en el navegador", () => {
 });
 
 describe("registro de conectores", () => {
-  const base = { nombre: "X", resumen: "", puede: [], conectar: null } as const;
+  const base = { nombre: "X", categoria: "trabajo", resumen: "", puede: [], conectar: null } as const;
   const uno = (probar: Conector["probar"], falta: Conector["falta"] = () => null): Conector => ({ ...base, puede: [], id: "x", falta, probar });
 
   it("prueba con freno, y vuelve a probar cuando se cumple", async () => {
@@ -152,6 +152,8 @@ describe("registro de conectores", () => {
     await r.ver();
     assert.equal((await r.ver())[0].detalle, "1");
     t = FRENO_MS;
+    // La lista no espera: contesta con lo último y prueba por detrás.
+    assert.equal((await r.ver())[0].detalle, "1");
     assert.equal((await r.ver())[0].detalle, "2");
   });
 

@@ -18,6 +18,7 @@ import { AgentAvatar } from "./AgentAvatar";
 import { Compositor } from "./Compositor";
 import { FichaView } from "./FichaView";
 import { Icon } from "./Icon";
+import { Permisos } from "./Permisos";
 import { ESTADO, SpecsView } from "./SpecsView";
 
 export function FrenteView() {
@@ -196,6 +197,7 @@ function Hilo({ activo }: { activo: FrenteResumen }) {
               ) : (
                 !turno.terminado && turno.pasos.length === 0 && <p className="pulse-dot text-sm text-text-dim">Pensando…</p>
               )}
+              <Permisos frente={activo.id} activo={!turno.terminado} />
               {turno.error && (
                 <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-text">
                   <span aria-hidden className="h-2 w-2 rounded-full bg-red" />

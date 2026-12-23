@@ -39,7 +39,7 @@ export function argsSsh(s: FrenteServidor, orden: string): string[] {
   return ["-T", "-F", "/dev/null", "-i", s.llave.replace(/^~(?=\/)/, homedir()), ...o.flatMap((x) => ["-o", x]), "-l", s.usuario, "--", s.host, orden];
 }
 
-const correrSsh: Correr = (args) =>
+export const correrSsh: Correr = (args) =>
   new Promise((listo) => {
     execFile("/usr/bin/ssh", args, { timeout: LIMITE_MS, maxBuffer: 1024 * 1024, env: { PATH: "/usr/bin:/bin", HOME: homedir() } }, (err, out, mal) => {
       const codigo = !err ? 0 : typeof err.code === "number" ? err.code : 255;

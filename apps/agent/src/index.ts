@@ -566,6 +566,7 @@ app.post("/v1/chat/completions", async (c) => {
       disallowedTools: gate.disallowedTools,
       project: focusProject,
       scope: front?.scope,
+      frente: front?.frente.id,
       cwd,
       // Anuncia el session id del SDK apenas nace: el tab lo adopta y los
       // próximos turnos resumen esa MISMA sesión (mismo jsonl en disco).

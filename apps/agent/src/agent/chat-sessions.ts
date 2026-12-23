@@ -45,6 +45,8 @@ export interface LiveChatSpec {
   model: string;
   project?: string;
   disallowedTools?: string[];
+  /** Apps conectadas de este agente (ids): si cambian, la sesión se abre de nuevo. */
+  apps?: string[];
   /** La conversación SDK que el cliente quiere seguir (si ya tenía). */
   resume?: string;
   /** El cliente pidió una conversación nueva. */

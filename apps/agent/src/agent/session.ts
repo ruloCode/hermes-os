@@ -28,6 +28,9 @@ import { ContextLedger, SnapshotCache, snapshotKey, wrapUserMessage } from "./tu
 import { skillUseName } from "./skill-use.js";
 import { runLiveChatTurn, type LiveChatSpec } from "./chat-sessions.js";
 import { scopeHook, type TurnScope } from "../frentes/scope.js";
+import { apps } from "../conectores/index.js";
+import { soltarPermisos } from "../conectores/permisos.js";
+import { puenteDeApp } from "../conectores/puente.js";
 import { SERVIDOR_TOOL, servidorMcp } from "../frentes/servidor.js";
 import { CHAT_MAX_TURNS, chatToolDenial } from "./chat-session-policy.js";
 
@@ -224,6 +227,8 @@ export interface RunTurnOptions {
   disallowedTools?: string[];
   /** Conversación de un frente: hasta dónde puede leer y escribir (frentes/scope.ts). */
   scope?: TurnScope;
+  /** El agente (frente) de la conversación: decide qué apps conectadas tiene. */
+  frente?: string;
 }
 
 // toolTarget (qué tocó cada tool) vive en @hermes/shared: lo usa también la Oficina.
@@ -390,6 +395,9 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
   const profile = profileOf(opts);
   const spec = profileSpec(profile);
   const servidor = opts.scope?.servidor;
+  if (opts.frente) opts.signal?.addEventListener("abort", () => soltarPermisos(opts.frente!), { once: true });
+  const suyas = opts.frente ? apps.de(opts.frente) : [];
+  const puentes = Object.fromEntries(suyas.map((a) => [a.id, puenteDeApp(apps, a, opts.frente!, profile === "chat-web")]));
   return {
     cwd: opts.cwd || env.VAULT_PATH || process.cwd(),
     systemPrompt: p.systemPrompt,
@@ -408,8 +416,8 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
     ...(spec.builtinTools ? { tools: spec.builtinTools } : {}),
     ...(p.resume ? { resume: p.resume } : {}),
     ...(p.abort ? { abortController: p.abort } : {}),
-    mcpServers: { ...sdkMcpServers(profile), ...(servidor ? { servidor: servidorMcp(servidor.frente, servidor.config) } : {}) },
-    allowedTools: [...sdkAllowedTools(profile), ...(servidor ? [SERVIDOR_TOOL] : [])],
+    mcpServers: { ...sdkMcpServers(profile), ...(servidor ? { servidor: servidorMcp(servidor.frente, servidor.config) } : {}), ...puentes },
+    allowedTools: [...sdkAllowedTools(profile), ...(servidor ? [SERVIDOR_TOOL] : []), ...suyas.map((a) => `mcp__${a.id}`)],
     ...(opts.disallowedTools?.length ? { disallowedTools: opts.disallowedTools } : {}),
     permissionMode: "default",
     canUseTool: async (toolName, input) => {
@@ -478,6 +486,7 @@ export async function runAgentTurn(opts: RunTurnOptions): Promise<RunTurnResult>
         model,
         project: opts.project,
         disallowedTools: opts.disallowedTools,
+        apps: opts.frente ? apps.de(opts.frente).map((a) => a.id) : [],
         resume: opts.resumeSessionId,
         fresh: Boolean(opts.fresh),
         meta: { project: opts.project },

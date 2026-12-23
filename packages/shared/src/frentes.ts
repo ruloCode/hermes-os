@@ -28,6 +28,8 @@ export interface FrenteServidor {
   llave: string;
   /** Uso de cada acción: «reiniciar <servicio>». La primera palabra es el verbo. */
   acciones: string[];
+  /** Verbos que cambian algo; los demás solo consultan. */
+  cambios?: string[];
   /** Lo que el agente debe saber al usarlo (quién aprueba qué). */
   notas?: string;
 }
@@ -59,8 +61,9 @@ function normalizeServidor(raw: unknown): FrenteServidor | undefined {
   const o = rec(raw);
   const [nombre, host, usuario, llave, notas] = [o.nombre, o.host, o.usuario, o.llave, o.notas].map((v) => (typeof v === "string" ? v.trim() : ""));
   const acciones = strings(o.acciones);
+  const cambios = strings(o.cambios);
   if (!/^[a-z0-9][a-z0-9.-]*$/i.test(host) || !/^[a-z_][a-z0-9_-]*$/.test(usuario) || !llave || !acciones.length) return undefined;
-  return { nombre: nombre || host, host, usuario, llave, acciones, ...(notas ? { notas } : {}) };
+  return { nombre: nombre || host, host, usuario, llave, acciones, ...(cambios.length ? { cambios } : {}), ...(notas ? { notas } : {}) };
 }
 
 /**

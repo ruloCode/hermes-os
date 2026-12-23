@@ -18,6 +18,7 @@
 - [ ] 3.2 «Agente nuevo» y edición en la ficha
 
 ## 4. Permisos por agente y apps nuevas
-- [ ] 4.1 Filtro de tools por agente en el servidor, con test de acceso negado
-- [ ] 4.2 OAuth para MCP remoto y secretos con permisos 600
-- [ ] 4.3 Primera app elegida en P-1
+- [x] 4.1 Filtro de tools por agente en el servidor, con test de acceso negado
+- [x] 4.2 OAuth para MCP remoto y secretos con permisos 600
+- [x] 4.3 Galería con 16 apps, detalle, aprobación de cambios en la conversación y el servidor de un frente como conector
+- [ ] 4.4 El dueño conecta la primera app real

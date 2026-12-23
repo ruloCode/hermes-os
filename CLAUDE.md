@@ -58,7 +58,7 @@ Este archivo es un ÍNDICE: lo que se carga en cada sesión. El detalle de cada 
 - **Ningún nombre propio en código**: el mismo repo corre en la máquina de cualquiera con su `.env` + `~/.hermes-os/SOUL.md`.
 - El `.env` vive en la RAÍZ del monorepo (no en apps/).
 - Lógica pura en `packages/shared` con tests de contrato (runner nativo de Node), nunca snapshots.
-- No agregar dependencias pesadas al dashboard sin necesidad. Excepción sancionada por Rulo: el **Knowledge Network usa three.js** (WebGL real con bloom contenido, OrbitControls con zoom por scroll, raycasting y fullscreen nativo) — hay 10 skills de referencia en `.claude/skills/threejs-*`. Branding del grafo: los nodos se leen violeta/cian, el bloom es acento (strength ~0.38, threshold 0.55), nunca white-out. En el agente las únicas dependencias nuevas son `node-ical` y `chrome-devtools-mcp` (navegación web agéntica).
+- No agregar dependencias pesadas al dashboard sin necesidad. Excepción sancionada por Rulo: el **Knowledge Network usa three.js** (WebGL real con bloom contenido, OrbitControls con zoom por scroll, raycasting y fullscreen nativo) — hay 10 skills de referencia en `.claude/skills/threejs-*`. Branding del grafo: los nodos se leen violeta/cian, el bloom es acento (strength ~0.38, threshold 0.55), nunca white-out. En el agente las únicas dependencias nuevas son `node-ical`, `chrome-devtools-mcp` (navegación web agéntica) y `@modelcontextprotocol/sdk` (apps conectadas; ya venía con el Agent SDK).
 - Sin prettier en el repo; el estilo de facto es `--print-width 100`.
 - `pnpm typecheck` y `pnpm test` antes de commitear.
 - Reiniciar producción: `launchctl kickstart -k gui/$UID/com.hermes-os.agent` (o `.web`).
