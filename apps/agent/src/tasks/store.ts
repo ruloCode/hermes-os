@@ -103,7 +103,9 @@ export async function listTasks(
   let q = supabase.from("tasks").select("*").order("created_at", { ascending: false }).limit(500);
   if (opts.project) q = q.eq("project_slug", safeName(opts.project));
   if (opts.status) q = q.eq("status", opts.status);
-  const { data } = await q;
+  const { data, error } = await q;
+  // Un fallo de lectura no es «no hay tareas»: quien llama decide qué muestra.
+  if (error) throw new Error(`No se pudieron leer las tareas: ${error.message}`);
   return (data ?? []) as Task[];
 }
 

@@ -18,6 +18,7 @@ Este archivo es un ÍNDICE: lo que se carga en cada sesión. El detalle de cada 
 
 | Función | Documento | Léelo cuando vayas a… |
 |---|---|---|
+| Agentes por frente (interfaz v7) | `docs/contexto/agentes-por-frente.md` | pantalla de inicio, barra de agentes, dictado, repos al día, junta → specs |
 | Memoria y capa de conocimiento | `docs/contexto/memoria-conocimiento.md` | tocar memorias, búsqueda, embeddings o el vault como fuente |
 | Identidad del dueño fuera del código | `docs/contexto/identidad-dueno.md` | tocar prompts, SOUL.md, nombres propios, defaults personales |
 | Aprendizaje, USER.md, skills y programadas | `docs/contexto/aprendizaje-y-tareas.md` | tocar USER.md, skills, curador, loop de aprendizaje o cron |

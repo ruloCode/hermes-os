@@ -70,6 +70,10 @@ export const FEATURES = {
   "copilot.correct": { tier: "fast", thinking: "off", legacyEnv: ["HERMES_COPILOT_MODEL"], label: "Clase y práctica de inglés: correcciones" },
   "copilot.practice": { tier: "fast", thinking: "off", legacyEnv: ["HERMES_COPILOT_MODEL"], label: "Práctica con la tutora: ayuda" },
   "copilot.vision": { tier: "balanced", thinking: "off", legacyEnv: ["HERMES_VISION_MODEL"], label: "Visión en vivo" },
+  // ── Frentes ───────────────────────────────────────────────────────────
+  "meetings.cross": { tier: "deep", effort: "medium", label: "Junta: qué trabajo de código dejó" },
+  "meetings.specs": { tier: "deep", effort: "medium", label: "Junta: escribir specs" },
+  "dictation.clean": { tier: "fast", thinking: "off", label: "Dictado: ordenar el texto" },
   // ── Aprender ──────────────────────────────────────────────────────────
   "english.report": { tier: "balanced", label: "Inglés: reporte de sesión" },
   "english.drill": { tier: "balanced", thinking: "off", legacyEnv: ["HERMES_GYM_MODEL"], label: "Inglés: evaluación del plan" },

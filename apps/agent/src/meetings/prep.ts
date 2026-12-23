@@ -39,6 +39,7 @@ import { trackedQuery } from "../agent/tracked-query.js";
 import { getUpcomingCalendar } from "../calendar.js";
 import { todayBogota } from "../dates.js";
 import { env } from "../env.js";
+import { ownerNamesFor } from "../frentes/store.js";
 import { OWNER } from "../owner.js";
 import { listTasks } from "../tasks/store.js";
 import { extractSection, getProjectNote, readProjects } from "../vault/projects.js";
@@ -78,10 +79,6 @@ export function openNoteTasks(raw: string): string[] {
     .map((l) => l.replace(/^\s*[-*]\s*(\[\s\]\s*)?/, "").trim())
     .filter(Boolean)
     .slice(0, 12);
-}
-
-function ownerNames(): string[] {
-  return [OWNER, ...env.OWNER_ALIASES].filter((n) => n.trim().length >= 2);
 }
 
 async function upcomingEvents(): Promise<PrepEventInput[]> {
@@ -136,7 +133,7 @@ export async function loadPrepData(project: string, now = new Date()): Promise<P
       tasks: taskInputs,
       noteTasks: note ? openNoteTasks(note.raw) : [],
       hasNote: digest.trim().length > 0,
-      ownerNames: ownerNames(),
+      ownerNames: ownerNamesFor(p.slug),
       event: picked?.event ?? null,
     },
   };

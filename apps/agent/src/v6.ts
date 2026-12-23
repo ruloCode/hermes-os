@@ -8,6 +8,8 @@
 import type { Hono } from "hono";
 import { mountEnglishReviewRoutes } from "./english/review-routes.js";
 import { mountFinanceTodayRoutes } from "./finance/today-routes.js";
+import { registerFrentesJobs } from "./frentes/jobs.js";
+import { mountFrentesRoutes } from "./frentes/routes.js";
 import { mountFocusWeeklyRoutes } from "./focus/weekly-routes.js";
 import { mountMeetingPrepRoutes } from "./meetings/prep-routes.js";
 import { registerMemoriaJobs } from "./memoria/jobs.js";
@@ -24,10 +26,12 @@ export function mountV6Routes(app: Hono): void {
   mountFinanceTodayRoutes(app);
   mountFocusWeeklyRoutes(app);
   mountPulseRoutes(app);
+  mountFrentesRoutes(app);
 }
 
 /** Se llama junto a los demás registerJob: con HERMES_JOBS=off no corre nada. */
 export function registerV6Jobs(): void {
   registerMemoriaJobs();
   registerPulseJobs();
+  registerFrentesJobs();
 }

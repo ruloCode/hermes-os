@@ -57,6 +57,10 @@ export interface ClaudeExecOpts {
   sessionId?: string;
   /** Si se resume: id de sesión del CLI para `claude --resume <id>`. */
   resumeSdkSessionId?: string;
+  /** Reglas del CLI que corren sin preguntar ("Bash(git commit:*)"), además del modo. */
+  allowedTools?: string[];
+  /** Reglas negadas aunque algo más las permita. */
+  disallowedTools?: string[];
 }
 
 function sanitize(opts: ClaudeExecOpts) {
@@ -101,8 +105,8 @@ function commonFlags(s: { model: string; effort: string; permissionMode: string 
 const APPROVAL_MCP = join(dirname(fileURLToPath(import.meta.url)), "../office/approval-mcp.mjs");
 const APPROVAL_TOOL = "mcp__hermes-approval__ask";
 
-function approvalFlags(runId: string, token: string): string[] {
-  if (!existsSync(APPROVAL_MCP)) return [];
+function approvalFlags(runId: string, token: string, deny: string[] = []): string[] {
+  if (!existsSync(APPROVAL_MCP)) return deny.length ? ["--disallowedTools", deny.join(",")] : [];
   const config = {
     mcpServers: {
       "hermes-approval": {
@@ -119,7 +123,7 @@ function approvalFlags(runId: string, token: string): string[] {
   return [
     "--mcp-config", JSON.stringify(config),
     "--permission-prompt-tool", APPROVAL_TOOL,
-    "--disallowedTools", APPROVAL_TOOL,
+    "--disallowedTools", [APPROVAL_TOOL, ...deny].join(","),
   ];
 }
 
@@ -423,7 +427,8 @@ export function startClaudeRun(opts: ClaudeExecOpts): ClaudeRun {
     "-p",
     "--output-format", "stream-json",
     "--verbose",
-    ...approvalFlags(run.id, approvalToken),
+    ...(opts.allowedTools?.length ? ["--allowedTools", opts.allowedTools.join(",")] : []),
+    ...approvalFlags(run.id, approvalToken, opts.disallowedTools),
   ];
   // Resume por id previo, o asigna un id nuevo a esta sesión.
   if (opts.resumeSdkSessionId) args.push("--resume", opts.resumeSdkSessionId);

@@ -27,6 +27,7 @@ import { chatProfile, toolProfileSpec, type ToolProfile } from "./tool-profiles.
 import { ContextLedger, SnapshotCache, snapshotKey, wrapUserMessage } from "./turn-context.js";
 import { skillUseName } from "./skill-use.js";
 import { runLiveChatTurn, type LiveChatSpec } from "./chat-sessions.js";
+import { scopeHook, type TurnScope } from "../frentes/scope.js";
 import { CHAT_MAX_TURNS, chatToolDenial } from "./chat-session-policy.js";
 
 /**
@@ -220,6 +221,8 @@ export interface RunTurnOptions {
   signal?: AbortSignal;
   /** Tools que NO existen en este turno (p. ej. finanzas desde un teléfono sin huella: finance/guard.ts). */
   disallowedTools?: string[];
+  /** Conversación de un frente: hasta dónde puede leer y escribir (frentes/scope.ts). */
+  scope?: TurnScope;
 }
 
 // toolTarget (qué tocó cada tool) vive en @hermes/shared: lo usa también la Oficina.
@@ -351,12 +354,12 @@ interface PromptSnapshot {
 const snapshots = new SnapshotCache<PromptSnapshot>();
 
 async function promptSnapshot(opts: RunTurnOptions): Promise<PromptSnapshot> {
-  if (!opts.clientSession) return { base: await buildBasePromptCaptured(opts.project), ledger: new ContextLedger() };
+  if (!opts.clientSession) return { base: await buildBasePromptCaptured(opts.project, opts.scope?.projects), ledger: new ContextLedger() };
   const key = snapshotKey(opts.clientSession, opts.project);
   if (opts.fresh) snapshots.delete(key);
   const hit = snapshots.get(key, Date.now());
   if (hit) return hit;
-  const snap = { base: await buildBasePromptCaptured(opts.project), ledger: new ContextLedger() };
+  const snap = { base: await buildBasePromptCaptured(opts.project, opts.scope?.projects), ledger: new ContextLedger() };
   snapshots.set(key, snap, Date.now());
   return snap;
 }
@@ -399,7 +402,7 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
     // disco y solo carga el cuerpo cuando la description matchea, así
     // el costo en contexto es el índice y no todos los procedimientos.
     plugins: [{ type: "local" as const, path: PLUGIN_DIR }],
-    hooks: SKILL_USE_HOOKS,
+    hooks: opts.scope ? { ...SKILL_USE_HOOKS, PreToolUse: [scopeHook(opts.scope, opts.cwd || process.cwd())] } : SKILL_USE_HOOKS,
     ...(spec.builtinTools ? { tools: spec.builtinTools } : {}),
     ...(p.resume ? { resume: p.resume } : {}),
     ...(p.abort ? { abortController: p.abort } : {}),
@@ -455,7 +458,7 @@ function liveChatEnabled(): boolean {
 
 export async function runAgentTurn(opts: RunTurnOptions): Promise<RunTurnResult> {
   const snap = await promptSnapshot(opts);
-  const ctx: TurnContext = await buildTurnContext({ message: opts.userText ?? opts.prompt, focusSlug: opts.project, ledger: snap.ledger });
+  const ctx: TurnContext = await buildTurnContext({ message: opts.userText ?? opts.prompt, focusSlug: opts.project, ledger: snap.ledger, onlyProjects: opts.scope?.projects });
   const userMessage = wrapUserMessage(ctx.text, opts.prompt);
   const { feature, model } = modelOf(opts);
 

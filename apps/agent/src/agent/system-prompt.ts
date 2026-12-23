@@ -130,7 +130,7 @@ export async function buildSystemPromptCaptured(firstUserMessage?: string, focus
  * mensaje: session.ts la fotografía por sesión del cliente y la reutiliza en
  * cada turno, así el prefijo cacheado se lee.
  */
-export async function buildBasePromptCaptured(focusSlug?: string): Promise<CapturedPrompt> {
+export async function buildBasePromptCaptured(focusSlug?: string, onlyProjects?: string[]): Promise<CapturedPrompt> {
   const parts: PromptPart[] = [];
   const part = (id: keyof typeof WHY, title: string, text: string, personal = false): PromptPart => ({ id, title, why: WHY[id], ...(personal ? { personal } : {}), text });
 
@@ -219,7 +219,8 @@ Si necesitas más detalle, usa get_project_status('${fp.slug}') o lee su nota en
     }
   }
 
-  const activos = projects.filter((p) => p.estado === "activo");
+  // En la conversación de un frente no viaja el estado de los demás.
+  const activos = projects.filter((p) => p.estado === "activo" && (!onlyProjects || onlyProjects.includes(p.slug)));
   if (activos.length) {
     parts.push(
       part("projects", "Proyectos activos", `# Proyectos activos\n` +
@@ -292,11 +293,13 @@ export interface TurnContext {
  * cifras frescas. Lo que ya viajó en la sesión (ledger) no se repite; las
  * cifras de Vida sí van siempre: su valor es estar al día.
  */
-export async function buildTurnContext(p: { message: string; focusSlug?: string; ledger: ContextLedger }): Promise<TurnContext> {
+export async function buildTurnContext(p: { message: string; focusSlug?: string; ledger: ContextLedger; onlyProjects?: string[] }): Promise<TurnContext> {
   const first = p.ledger.turns === 0;
   p.ledger.turns += 1;
   const searched = !isTrivialMessage(p.message);
-  const [recent, relevant, vida] = await Promise.all([
+  // Con alcance de frente solo entra lo de sus proyectos y lo que no es de ninguno.
+  const mine = (r: { project_slug?: string | null }) => !p.onlyProjects || !r.project_slug || p.onlyProjects.includes(r.project_slug);
+  const [allRecent, allRelevant, vida] = await Promise.all([
     first ? recentMemories(5).catch(() => []) : Promise.resolve([]),
     searched ? searchKnowledge(p.message, { limit: 8 }).catch(() => []) : Promise.resolve([]),
     p.focusSlug?.toLowerCase() === "vida"
@@ -306,6 +309,8 @@ export async function buildTurnContext(p: { message: string; focusSlug?: string;
         })
       : Promise.resolve(""),
   ]);
+  const recent = allRecent.filter(mine);
+  const relevant = allRelevant.filter(mine);
   const items: ContextItem[] = recent.map((m) => ({
     key: `memory:${m.id}`,
     line: `- [memoria·${m.type}${m.project_slug ? `·${m.project_slug}` : ""}] ${(m.summary || m.content).slice(0, 300)}`,

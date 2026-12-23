@@ -8,7 +8,7 @@
 import { readdir, readFile, writeFile, mkdir, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import type { ChatSummary } from "@hermes/shared";
+import type { ChatSummary, FrenteCard } from "@hermes/shared";
 import { REPO_ROOT, env } from "./env.js";
 import { supabase } from "./supabase.js";
 import { embedBatch } from "./embeddings.js";
@@ -18,6 +18,8 @@ export interface StoredMessage {
   content: string;
   ts: string;
   sessionId?: string;
+  /** Tarjeta de la conversación de un frente; `content` lleva el mismo hecho en texto. */
+  card?: FrenteCard;
 }
 
 /**
@@ -67,7 +69,8 @@ export function mirrorMessages(
   })().catch((err) => console.error("[conversations] espejo Supabase:", err));
 }
 
-const DIR = join(REPO_ROOT, ".data", "conversations");
+// `HERMES_DATA_DIR` aparta las conversaciones de un agente de ensayo.
+const DIR = join(process.env.HERMES_DATA_DIR || join(REPO_ROOT, ".data"), "conversations");
 const MAX_STORED = 500;
 
 export function safeName(project: string): string {
@@ -97,19 +100,32 @@ export async function getConversation(project: string): Promise<StoredMessage[]>
 let writeChain: Promise<unknown> = Promise.resolve();
 
 async function doAppend(project: string, user: string, assistant: string, sessionId?: string) {
-  await mkdir(DIR, { recursive: true });
-  const file = fileFor(project);
-  const existing = await getConversation(project);
   const now = new Date().toISOString();
   const userMsg: StoredMessage = { role: "user", content: user, ts: now, sessionId };
   const assistantMsg: StoredMessage = { role: "assistant", content: assistant, ts: now, sessionId };
-  existing.push(userMsg, assistantMsg);
+  await doPush(project, [userMsg, assistantMsg]);
+}
+
+async function doPush(project: string, msgs: StoredMessage[]) {
+  await mkdir(DIR, { recursive: true });
+  const file = fileFor(project);
+  const existing = await getConversation(project);
+  existing.push(...msgs);
   const trimmed = existing.slice(-MAX_STORED);
   const tmp = `${file}.tmp`;
   await writeFile(tmp, JSON.stringify(trimmed), "utf8");
   await rename(tmp, file); // atómico
   // Espejo a la nube (best-effort): sobrevive a la máquina y lo ven otras Macs.
-  mirrorMessages(project, [userMsg, assistantMsg]);
+  mirrorMessages(project, msgs);
+}
+
+/** Un mensaje de Hermes sin pregunta previa (conversación de un frente). */
+export function appendNote(project: string, content: string, sessionId: string, card?: FrenteCard): Promise<void> {
+  const msg: StoredMessage = { role: "assistant", content, ts: new Date().toISOString(), sessionId, ...(card ? { card } : {}) };
+  writeChain = writeChain
+    .then(() => doPush(project, [msg]))
+    .catch((err) => console.error("[conversations] no se pudo guardar:", err));
+  return writeChain as Promise<void>;
 }
 
 export function appendTurn(

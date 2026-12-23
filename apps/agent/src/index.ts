@@ -172,6 +172,7 @@ import { mountUpworkRoutes, runUpworkSync } from "./upwork/routes.js";
 import { mountEnglishPlanRoutes } from "./english/plan-routes.js";
 import { mountDojoRoutes } from "./dojo/routes.js";
 import { mountV6Routes, registerV6Jobs } from "./v6.js";
+import { frenteTurn } from "./frentes/conversation.js";
 import { transcribe } from "./meetings/stt.js";
 import { listExecutions, getExecution } from "./tasks/executions.js";
 import { linearEnabled, getLinearIssue } from "./linear.js";
@@ -370,6 +371,7 @@ app.use(
       "X-Hermes-Session-Id",
       "X-Hermes-Project",
       "X-Hermes-Resume",
+      "X-Hermes-Front",
     ],
   }),
 );
@@ -446,11 +448,13 @@ app.get("/health", (c) =>
 // ── Contrato Hermes: OpenAI-compatible SSE ─────────────────────────────
 app.post("/v1/chat/completions", async (c) => {
   const body = await c.req.json<{ messages?: { role: string; content: string }[] }>();
-  const clientSession = c.req.header("X-Hermes-Session-Id") ?? "default";
-  const focusProject = c.req.header("X-Hermes-Project") || undefined;
+  // Conversación de un frente: una sola sesión, sus repos al día y sin salir de él.
+  const front = await frenteTurn(c.req.header("X-Hermes-Front"), getSdkSession);
+  const clientSession = front?.session ?? c.req.header("X-Hermes-Session-Id") ?? "default";
+  const focusProject = front ? front.project : c.req.header("X-Hermes-Project") || undefined;
   // Resume explícito por tab (uuid de sesión SDK, validado); sin él cae al
   // mapeo legado clientSession → sdkSessionId (voz / clientes viejos).
-  const resumeHeader = c.req.header("X-Hermes-Resume");
+  const resumeHeader = front ? undefined : c.req.header("X-Hermes-Resume");
   const messages = body.messages ?? [];
   const lastUser =
     [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
@@ -460,11 +464,12 @@ app.post("/v1/chat/completions", async (c) => {
   // la Mac (abría el Chrome de Hermes). Solo va al prompt del turno: lo que se
   // guarda en la conversación es el texto tal cual.
   const gate = financeGate((h) => c.req.header(h));
-  const clientNote =
+  const phoneNote =
     c.req.header("X-Hermes-Client") === "phone"
       ? "[Escribo desde mi teléfono (Hermes Phone). \"Abre\", \"toca\", \"escribe\", \"lee la pantalla\" son en el TELÉFONO con las tools phone_*, salvo que diga \"en la Mac\" / \"en el computador\" / \"en el PC\": eso es mac_open y mac_media.]" +
         (gate.note ? `\n${gate.note}` : "")
       : null;
+  const clientNote = [front?.note, phoneNote].filter(Boolean).join("\n") || null;
 
   // "new" = sesión fresca (tab nuevo); uuid = resume de esa sesión; sin
   // header = mapeo legado (clientes viejos / voz).
@@ -476,7 +481,8 @@ app.post("/v1/chat/completions", async (c) => {
         : await getSdkSession(clientSession);
   // Con proyecto en foco la sesión corre EN su repo (ruta_local): el
   // transcript cae en ~/.claude/projects/<repo> y Cursor ve el mismo chat.
-  const cwd = await resolveChatCwd(focusProject);
+  const cwd = front?.cwd ?? (await resolveChatCwd(focusProject));
+  const conversation = front?.conversation ?? (focusProject || "general");
   const id = `chatcmpl-${Date.now()}`;
   const created = Math.floor(Date.now() / 1000);
   const chunk = (delta: string | null, finish: string | null = null) => ({
@@ -527,7 +533,7 @@ app.post("/v1/chat/completions", async (c) => {
           await send(chunk(msg));
         }
       }
-      void appendTurn(focusProject || "general", lastUser, localText, clientSession);
+      void appendTurn(conversation, lastUser, localText, clientSession);
       await send(chunk(null, "stop"));
       await send("[DONE]");
       await queue;
@@ -547,6 +553,7 @@ app.post("/v1/chat/completions", async (c) => {
       fresh: resumeHeader === "new",
       disallowedTools: gate.disallowedTools,
       project: focusProject,
+      scope: front?.scope,
       cwd,
       // Anuncia el session id del SDK apenas nace: el tab lo adopta y los
       // próximos turnos resumen esa MISMA sesión (mismo jsonl en disco).
@@ -571,7 +578,7 @@ app.post("/v1/chat/completions", async (c) => {
     }
     // Persiste el turno en el historial del proyecto en foco (o "general").
     void appendTurn(
-      focusProject || "general",
+      conversation,
       lastUser,
       assistantText || result.finalText,
       clientSession,

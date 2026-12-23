@@ -89,6 +89,9 @@ export interface IngestOptions {
   };
 }
 
+/** Quién quiere enterarse de un acta guardada (los frentes la convierten en specs). */
+export const alGuardarActa: ((m: Meeting) => void)[] = [];
+
 export async function ingestMeeting(opts: IngestOptions): Promise<Meeting> {
   const transcript = opts.transcript.trim();
   if (!transcript) throw new Error("Transcripción vacía.");
@@ -304,6 +307,13 @@ export async function ingestMeeting(opts: IngestOptions): Promise<Meeting> {
   // transversal lo viera. Ya no hace falta: match_knowledge (migración 009)
   // busca directo en `meetings`, y duplicarlo solo ensuciaba los resultados.
 
+  for (const fn of alGuardarActa) {
+    try {
+      fn(meeting);
+    } catch (err) {
+      console.error("[meetings] después del acta:", String(err).slice(0, 200));
+    }
+  }
   return meeting;
 }
 

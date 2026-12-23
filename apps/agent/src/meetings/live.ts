@@ -81,6 +81,7 @@ import { getLiveSttProvider, type LiveSttConnection, type NormalizedTurn } from 
 import { clientsChanged, LiveClientSet, type LiveClientInfo } from "./live-clients.js";
 import { recordLiveOutcome } from "./live-index.js";
 import { isPlanLimitError, liveFailureMessage, recoverable } from "./live-recovery.js";
+import { ownerNamesFor } from "../frentes/store.js";
 import { OWNER, soulSection } from "../owner.js";
 import {
   loadMeetingContext,
@@ -874,7 +875,7 @@ async function initTeamCopilot(s: LiveSession): Promise<void> {
     });
     s.fastCopilot = new TeamCopilotController(help, concepts, {
       nameOf: (label) => s.speakerNames[label]?.trim() || `Hablante ${label}`,
-      ownerNames: [OWNER, ...env.OWNER_ALIASES],
+      ownerNames: ownerNamesFor(s.project),
       // Cada ventana también despierta al loop estratégico (dato/rumbo con RAG
       // fresco) en vez de esperar su cadencia de 20-45 s.
       onWindow: () => kickStrategic(s),

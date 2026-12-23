@@ -13,6 +13,7 @@ import {
   type MeetingDigestResponse,
 } from "@hermes/shared";
 import { env } from "../env.js";
+import { ownerFor } from "../frentes/store.js";
 import { OWNER } from "../owner.js";
 import { readProjects } from "../vault/projects.js";
 import { meetingsInRange } from "./store.js";
@@ -81,7 +82,7 @@ export async function meetingsDigest(opts: {
         linear_identifier: a.linear_identifier ?? null,
       })),
     })),
-    { name: OWNER, aliases: env.OWNER_ALIASES },
+    project ? ownerFor(project) : { name: OWNER, aliases: env.OWNER_ALIASES },
   );
   const range = from === to ? to : `${from} a ${to}`;
   const title = `Juntas · ${info?.name ?? project ?? "todos los proyectos"} · ${range}`;
