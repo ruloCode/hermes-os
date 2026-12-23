@@ -6,9 +6,12 @@
  * diario). Aquí vive la única tabla: nivel → modelo, y función → nivel + esfuerzo
  * + razonamiento. Ningún otro archivo escribe un id `claude-*`.
  *
- * Verificado con la cuenta en uso el 2026-11-09 (scripts/probe-models.ts, SDK
- * 0.3.322): los cuatro modelos responden y `thinking: disabled` funciona en
- * Sonnet 5.5 y Haiku 5.5.
+ * Verificado con la cuenta en uso el 2026-12-23 (scripts/probe-models.ts, SDK
+ * 0.3.357): Haiku 5.5, Sonnet 5.6 y Opus 5.6 responden; Fable 5.2 pide créditos
+ * de uso. Los 5.6 no dejan apagar el razonamiento por API, pero el CLI acepta
+ * `thinking: disabled` y responde sin error. En una sesión abierta (5 turnos,
+ * mediana al primer texto): Sonnet 5.6 0,7 s · Sonnet 5.5 0,6 s · Opus 5.6 0,7 s
+ * · Opus 5.5 1,5 s. En total por respuesta los 5.6 terminan antes.
  */
 
 export type ModelTier = "fast" | "balanced" | "deep" | "frontier";
@@ -25,8 +28,8 @@ export interface TierModel {
 
 export const TIER_MODELS: Record<ModelTier, TierModel> = {
   fast: { id: "claude-haiku-5-5", label: "Haiku 5.5", inputUsd: 0.1, outputUsd: 0.5 },
-  balanced: { id: "claude-sonnet-5-5", label: "Sonnet 5.5", inputUsd: 2, outputUsd: 10 },
-  deep: { id: "claude-opus-5-5", label: "Opus 5.5", inputUsd: 4, outputUsd: 20 },
+  balanced: { id: "claude-sonnet-5-6", label: "Sonnet 5.6", inputUsd: 2, outputUsd: 10 },
+  deep: { id: "claude-opus-5-6", label: "Opus 5.6", inputUsd: 4, outputUsd: 20 },
   frontier: { id: "claude-fable-5-2", label: "Fable 5.2", inputUsd: 8, outputUsd: 40 },
 };
 
@@ -165,7 +168,7 @@ export const chatModelChoices = () => CHAT_CHOICES;
 /** El modelo pedido si está en la lista; si no, undefined = el automático. */
 export const chatModel = (id: unknown): string | undefined => CHAT_CHOICES.find((m) => m.id === id)?.id;
 
-/** Alias que el CLI resuelve solo (hoy a la familia 5.5). */
+/** Alias que el CLI resuelve solo (hoy Opus y Sonnet 5.6, Haiku 5.5). */
 export const MODEL_ALIASES = ["haiku", "sonnet", "opus", "fable"] as const;
 
 /**
@@ -173,6 +176,8 @@ export const MODEL_ALIASES = ["haiku", "sonnet", "opus", "fable"] as const;
  * congelados: siguen siendo válidos, no se ofrecen por defecto.
  */
 export const LEGACY_MODELS = [
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
   "claude-fable-5-1",
   "claude-fable-5",
   "claude-opus-5",

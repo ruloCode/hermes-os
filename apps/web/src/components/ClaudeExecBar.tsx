@@ -10,10 +10,10 @@ import type { ClaudeExecConfig } from "@/lib/hermes";
  * lo que dice el botón es lo que corre.
  */
 export const CLAUDE_MODELS = [
-  { label: "Opus 5", value: "claude-opus-5" },
-  { label: "Sonnet 5", value: "claude-sonnet-5" },
-  { label: "Haiku 4.5", value: "claude-haiku-4-5" },
-  { label: "Fable 5", value: "claude-fable-5" },
+  { label: "Opus 5.6", value: "claude-opus-5-6" },
+  { label: "Sonnet 5.6", value: "claude-sonnet-5-6" },
+  { label: "Haiku 5.5", value: "claude-haiku-5-5" },
+  { label: "Fable 5.2", value: "claude-fable-5-2" },
 ] as const;
 
 export const CLAUDE_EFFORTS = [
@@ -33,7 +33,7 @@ export const CLAUDE_PERMISSIONS = [
 ] as const;
 
 export const DEFAULT_CLAUDE_CONFIG: ClaudeExecConfig = {
-  model: "claude-opus-5",
+  model: "claude-opus-5-6",
   effort: "high",
   permissionMode: "acceptEdits",
 };

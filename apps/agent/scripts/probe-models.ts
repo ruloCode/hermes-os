@@ -11,7 +11,7 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { childEnv } from "../src/agent/child-env.js";
 
-const DEFAULT = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2", "haiku", "sonnet", "opus"];
+const DEFAULT = ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6", "claude-fable-5-2", "haiku", "sonnet", "opus"];
 
 interface Probe {
   asked: string;
@@ -48,7 +48,8 @@ async function probe(model: string, extra: Record<string, unknown> = {}): Promis
       if (m.type === "assistant" && m.message?.model) out.answered = m.message.model;
       if (m.type === "result") {
         out.totalMs = Date.now() - t0;
-        out.ok = m.subtype === "success";
+        // Sin créditos o sin acceso, el CLI responde subtype "success" con is_error.
+        out.ok = m.subtype === "success" && !m.is_error;
         out.costUsd = m.total_cost_usd;
         out.inputTokens = m.usage?.input_tokens;
         out.outputTokens = m.usage?.output_tokens;
@@ -58,6 +59,7 @@ async function probe(model: string, extra: Record<string, unknown> = {}): Promis
       }
     }
   } catch (err) {
+    out.ok = false;
     out.totalMs = Date.now() - t0;
     out.error = String(err).slice(0, 240);
   }

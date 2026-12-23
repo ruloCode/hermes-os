@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseCallEntry, percentile, summarizeCalls, type CallEntry } from "@hermes/shared";
 import { flushCalls, readCallsOfDay, recordCall, usageSummary } from "../usage-ledger.js";
+import { TIER_MODELS } from "./models.js";
 import { resolveOptions, totalsOf, turnDelta } from "./tracked-query.js";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -58,9 +59,9 @@ test("un env explícito se respeta tal cual", () => {
 });
 
 test("sin modelo lo pone el catálogo; con modelo manda quien llama", () => {
-  assert.equal(resolveOptions("copilot.fast", {}).model, "claude-haiku-5-5");
+  assert.equal(resolveOptions("copilot.fast", {}).model, TIER_MODELS.fast.id);
   assert.equal(resolveOptions("copilot.fast", { model: "sonnet" }).model, "sonnet");
-  assert.equal(resolveOptions("chat", { model: undefined }).model, "claude-sonnet-5-5");
+  assert.equal(resolveOptions("chat", { model: undefined }).model, TIER_MODELS.balanced.id);
 });
 
 test("el razonamiento del catálogo no pisa lo que ya eligió el sitio", () => {

@@ -15,11 +15,19 @@ import path from "path";
 interface ModelPrice {
   input: number; // por token
   output: number; // por token
+  /** Leer de caché, cuando no es el 10 % de la entrada. */
+  cacheRead?: number;
 }
 
 const M = 1_000_000;
 
 const PRICING: Record<string, ModelPrice> = {
+  "claude-opus-5-6": { input: 4 / M, output: 20 / M, cacheRead: 0.2 / M },
+  "claude-opus-5-5": { input: 4 / M, output: 20 / M, cacheRead: 0.2 / M },
+  "claude-sonnet-5-6": { input: 2 / M, output: 10 / M, cacheRead: 0.1 / M },
+  "claude-sonnet-5-5": { input: 2 / M, output: 10 / M, cacheRead: 0.1 / M },
+  "claude-haiku-5-5": { input: 0.1 / M, output: 0.5 / M },
+  "claude-fable-5-2": { input: 8 / M, output: 40 / M, cacheRead: 0.2 / M },
   "claude-opus-5": { input: 5 / M, output: 25 / M },
   "claude-opus-4-8": { input: 5 / M, output: 25 / M },
   "claude-opus-4-7": { input: 5 / M, output: 25 / M },
@@ -40,7 +48,7 @@ const CACHE_WRITE_1H_MULT = 2.0;
 function priceFor(model: string): ModelPrice | null {
   if (PRICING[model]) return PRICING[model];
   // Modelos Claude desconocidos → tarifa Opus para no dar coste cero silencioso.
-  if (model.startsWith("claude-")) return PRICING["claude-opus-5"];
+  if (model.startsWith("claude-")) return PRICING["claude-opus-5-6"];
   return null;
 }
 
@@ -57,7 +65,7 @@ function costFor(
   return (
     input * p.input +
     output * p.output +
-    cacheRead * p.input * CACHE_READ_MULT +
+    cacheRead * (p.cacheRead ?? p.input * CACHE_READ_MULT) +
     write5m * p.input * CACHE_WRITE_5M_MULT +
     write1h * p.input * CACHE_WRITE_1H_MULT
   );
