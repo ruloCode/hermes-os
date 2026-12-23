@@ -8,6 +8,7 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { HookCallbackMatcher } from "@anthropic-ai/claude-agent-sdk";
+import type { FrenteServidor } from "@hermes/shared";
 
 export interface TurnScope {
   /** Nombre visible del frente (para el motivo). */
@@ -18,6 +19,8 @@ export interface TurnScope {
   writable: string[];
   /** Slugs de sus proyectos. */
   projects: string[];
+  /** Su servidor, si tiene (frentes/servidor.ts). */
+  servidor?: { frente: string; config: FrenteServidor };
 }
 
 /** Tools de Hermes que leen o escriben sobre un proyecto: tienen que nombrar uno del frente. */

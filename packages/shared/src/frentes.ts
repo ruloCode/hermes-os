@@ -19,6 +19,19 @@ export interface FrenteRepo {
   base: string;
 }
 
+/** Un servidor que el agente opera por SSH con acciones fijas (la lista la impone el servidor). */
+export interface FrenteServidor {
+  nombre: string;
+  host: string;
+  usuario: string;
+  /** Ruta de la llave privada PROPIA del agente. */
+  llave: string;
+  /** Uso de cada acción: «reiniciar <servicio>». La primera palabra es el verbo. */
+  acciones: string[];
+  /** Lo que el agente debe saber al usarlo (quién aprueba qué). */
+  notas?: string;
+}
+
 export interface Frente {
   id: string;
   nombre: string;
@@ -30,6 +43,7 @@ export interface Frente {
   /** Alias globales que aquí son otra persona. */
   noSoyYo: string[];
   repos: FrenteRepo[];
+  servidor?: FrenteServidor;
   /** Convertir cada junta en specs sin que lo pidan. */
   alTerminarJunta: boolean;
 }
@@ -40,6 +54,14 @@ export const FRENTE_GENERAL = "hermes";
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? [...new Set(v.filter((s): s is string => typeof s === "string").map((s) => s.trim()).filter(Boolean))] : [];
+
+function normalizeServidor(raw: unknown): FrenteServidor | undefined {
+  const o = rec(raw);
+  const [nombre, host, usuario, llave, notas] = [o.nombre, o.host, o.usuario, o.llave, o.notas].map((v) => (typeof v === "string" ? v.trim() : ""));
+  const acciones = strings(o.acciones);
+  if (!/^[a-z0-9][a-z0-9.-]*$/i.test(host) || !/^[a-z_][a-z0-9_-]*$/.test(usuario) || !llave || !acciones.length) return undefined;
+  return { nombre: nombre || host, host, usuario, llave, acciones, ...(notas ? { notas } : {}) };
+}
 
 /**
  * Lee la configuración tal como la escribió una persona: descarta lo inválido,
@@ -62,6 +84,7 @@ export function normalizeFrentes(raw: unknown): Frente[] {
       taken.add(key);
       return true;
     });
+    const servidor = normalizeServidor(o.servidor);
     out.push({
       id,
       nombre: String(o.nombre ?? id).trim() || id,
@@ -72,6 +95,7 @@ export function normalizeFrentes(raw: unknown): Frente[] {
       repos: (Array.isArray(o.repos) ? o.repos : [])
         .map((r) => ({ ruta: String(rec(r).ruta ?? "").trim(), base: String(rec(r).base ?? "").trim() || "main" }))
         .filter((r) => r.ruta && /^[\w./-]+$/.test(r.base) && !r.base.startsWith("-")),
+      ...(servidor ? { servidor } : {}),
       alTerminarJunta: o.alTerminarJunta === true,
     });
   }

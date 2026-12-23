@@ -23,6 +23,7 @@ import { readProjects } from "../vault/projects.js";
 import { adjuntosDir } from "./adjuntos.js";
 import { copiesDir, copyOf, repoStates } from "./repos.js";
 import type { TurnScope } from "./scope.js";
+import { notaServidor } from "./servidor.js";
 import { listSpecs } from "./specs.js";
 import { getFrente, loadFrentes, ownerFor } from "./store.js";
 
@@ -155,6 +156,7 @@ export async function frenteTurn(id: string | undefined, resuming: (session: str
       }
       lines.push("Las specs viven en <repo>/openspec/. Aquí no se cambia código; se cambia desde una spec aprobada. De la terminal solo hay consultas: git -C <repo> log|show|diff|blame|grep, un comando a la vez.");
     }
+    if (f.servidor) lines.push(notaServidor(f.servidor));
     if (juntas.length) lines.push(`Últimas juntas: ${juntas.slice(0, 4).map((m) => `${m.fecha.slice(0, 10)} «${m.title}» (project ${m.project_slug})`).join("; ")}. Léelas en projects/<proyecto>/reuniones/<id>.md.`);
     if (pend.length) lines.push(`Specs por revisar: ${pend.map((s) => `«${s.titulo}» (${s.repo}, rama ${s.rama})`).join("; ")}.`);
     lines.push("Contesta corto y directo, en español.]");
@@ -171,7 +173,7 @@ export async function frenteTurn(id: string | undefined, resuming: (session: str
     cwd,
     ...(general
       ? {}
-      : { scope: { nombre: f.nombre, roots: [cwd, adjuntosDir(f.id), ...repos.map((r) => copyOf(f.id, r.ruta)), ...repos.map((r) => r.ruta), ...notes], writable: notes, projects: f.proyectos } }),
+      : { scope: { nombre: f.nombre, roots: [cwd, adjuntosDir(f.id), ...repos.map((r) => copyOf(f.id, r.ruta)), ...repos.map((r) => r.ruta), ...notes], writable: notes, projects: f.proyectos, ...(f.servidor ? { servidor: { frente: f.id, config: f.servidor } } : {}) } }),
     note: lines.join("\n"),
   };
 }

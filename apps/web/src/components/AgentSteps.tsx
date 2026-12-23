@@ -22,6 +22,7 @@ const VERB: Record<string, string> = {
   ToolSearch: "Cargó herramientas",
   Task: "Lanzó un subagente",
   search_knowledge: "Buscó en el conocimiento",
+  servidor: "Habló con el servidor",
   save_memory: "Guardó en memoria",
   search_memory: "Buscó en la memoria",
   save_preference: "Guardó una preferencia",

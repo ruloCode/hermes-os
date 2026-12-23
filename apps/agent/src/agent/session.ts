@@ -28,6 +28,7 @@ import { ContextLedger, SnapshotCache, snapshotKey, wrapUserMessage } from "./tu
 import { skillUseName } from "./skill-use.js";
 import { runLiveChatTurn, type LiveChatSpec } from "./chat-sessions.js";
 import { scopeHook, type TurnScope } from "../frentes/scope.js";
+import { SERVIDOR_TOOL, servidorMcp } from "../frentes/servidor.js";
 import { CHAT_MAX_TURNS, chatToolDenial } from "./chat-session-policy.js";
 
 /**
@@ -388,6 +389,7 @@ function modelOf(opts: RunTurnOptions): { feature: Feature; model: string } {
 function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: string; resume?: string; abort?: AbortController; trace: TraceHandle | null }): Options {
   const profile = profileOf(opts);
   const spec = profileSpec(profile);
+  const servidor = opts.scope?.servidor;
   return {
     cwd: opts.cwd || env.VAULT_PATH || process.cwd(),
     systemPrompt: p.systemPrompt,
@@ -406,8 +408,8 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
     ...(spec.builtinTools ? { tools: spec.builtinTools } : {}),
     ...(p.resume ? { resume: p.resume } : {}),
     ...(p.abort ? { abortController: p.abort } : {}),
-    mcpServers: sdkMcpServers(profile),
-    allowedTools: sdkAllowedTools(profile),
+    mcpServers: { ...sdkMcpServers(profile), ...(servidor ? { servidor: servidorMcp(servidor.frente, servidor.config) } : {}) },
+    allowedTools: [...sdkAllowedTools(profile), ...(servidor ? [SERVIDOR_TOOL] : [])],
     ...(opts.disallowedTools?.length ? { disallowedTools: opts.disallowedTools } : {}),
     permissionMode: "default",
     canUseTool: async (toolName, input) => {
