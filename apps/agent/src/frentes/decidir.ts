@@ -146,7 +146,7 @@ export function pedirCambio(f: Frente, id: string, texto: string): Promise<R> {
     if (s.estado !== "pendiente" && s.estado !== "borrador") return { ok: false, error: "Esa spec ya se decidió." };
     const m = await getMeeting(s.origen.project, s.origen.meetingId);
     const e = await enRama(f.id, ruta, s.rama, base, async (dir) => {
-      const r = await escribirCambio(dir, f.nombre, {
+      const r = await escribirCambio(dir, f, {
         tipo: "amplia",
         cambio: s.cambio,
         titulo: s.titulo,

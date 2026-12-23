@@ -81,7 +81,7 @@ Reglas:
 Al terminar llama a record_spec una vez.`;
 
 /** Escribe y valida. Dos correcciones con los errores del validador; si no, queda como borrador. */
-export async function escribirCambio(dir: string, nombre: string, e: Encargo): Promise<Escrita> {
+export async function escribirCambio(dir: string, f: { id: string; nombre: string }, e: Encargo): Promise<Escrita> {
   let dicho: Escrita | null = null;
   const server = createSdkMcpServer({
     name: "specs",
@@ -104,7 +104,7 @@ export async function escribirCambio(dir: string, nombre: string, e: Encargo): P
     ],
   });
   const carpeta = `openspec/changes/${e.cambio}`;
-  const scope = { nombre, roots: [dir], writable: [join(dir, carpeta)], projects: [] };
+  const scope = { nombre: f.nombre, roots: [dir], writable: [join(dir, carpeta)], projects: [] };
   let session: string | undefined;
   const turno = async (prompt: string) => {
     const q = trackedQuery("meetings.specs", {
@@ -121,7 +121,7 @@ export async function escribirCambio(dir: string, nombre: string, e: Encargo): P
         hooks: { PreToolUse: [scopeHook(scope, dir)] },
         ...(session ? { resume: session } : {}),
       },
-    });
+    }, { frente: f.id });
     for await (const m of q) if (m.type === "result") session = m.session_id;
   };
   await mkdir(join(dir, carpeta), { recursive: true });

@@ -155,7 +155,7 @@ async function escribir(f: Frente, m: Meeting, repo: RepoState, c: CambioPropues
   const citados = puntos.filter((p) => c.citas.includes(p.ref));
   return enRama(f.id, repo.ruta, rama, repo.base, async (dir) => {
     if (c.tipo === "amplia") await traerCambioLocal(repo.ruta, dir, c.cambio);
-    const e = await escribirCambio(dir, f.nombre, { ...c, contexto: `Puntos que originan este cambio:\n${citados.map((p) => p.texto).join("\n")}\n\n${juntaTexto(m, puntos, 40_000)}` });
+    const e = await escribirCambio(dir, f, { ...c, contexto: `Puntos que originan este cambio:\n${citados.map((p) => p.texto).join("\n")}\n\n${juntaTexto(m, puntos, 40_000)}` });
     if (!(await guardar(dir, c.cambio, `docs(openspec): ${c.titulo}`))) throw new Error(`No se escribió nada para «${c.titulo}».`);
     const spec: FrenteSpec = {
       id,

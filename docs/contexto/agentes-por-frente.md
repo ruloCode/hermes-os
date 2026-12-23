@@ -7,7 +7,8 @@ Un agente por frente de trabajo, cada uno con UNA conversación. Diseño y porqu
 ## Piezas
 - **Configuración**: `~/.hermes-os/frentes.json` (nombre, avatar, proyectos del vault, `alias` del dueño, `noSoyYo`, `repos[{ruta, rama?}]`, `alTerminarJunta`). Un proyecto sin frente cae en «Hermes» (general). Los alias por frente mandan sobre `OWNER_ALIASES`: `ownerFor(project)`.
 - **Agente** (`apps/agent/src/frentes/`): `store`, `repos` (fetch + worktree suelto en `~/.hermes-os/repos/`), `scope` (qué puede leer y escribir), `conversation`, `dictation`, `junta-specs`, `escribir`, `decidir`, `nota`, `routes`, `jobs`. Puro en `packages/shared/src/{frentes,junta-trabajo,live-focus}.ts`.
-- **Web**: `state/{Frentes,Dictation,Juntas}Provider`, `components/frentes/`, `components/juntas/`, `components/live/LiveFocus.tsx`. «Interfaz anterior» sigue en el menú de los tres puntos (`localStorage.hermes_ui`).
+- **Web**: `state/{Frentes,Dictation,Juntas}Provider`, `components/frentes/`, `components/juntas/`, `components/live/LiveFocus.tsx`. «Interfaz anterior» está en Ajustes → General (`localStorage.hermes_ui`).
+- **Ajustes** (`components/ajustes/`): una ventana con General, Agentes y Uso; se abre con los tres puntos de la barra o ⌘K (`ws.setAjustes("uso")` va directo). **Uso** junta dos fuentes que fallan por separado: el límite del plan (`GET /office/plan-usage`) y el reparto de lo que gastó Hermes (`GET /usage/reparto`, lógica en `packages/shared/src/uso-reparto.ts`). Para que una llamada nueva cuente a un agente, pasa `project` o `frente` en el tercer argumento de `trackedQuery`; una función nueva cae en «De fondo» hasta que gane su línea en `TAREAS`.
 
 ## Reglas
 - **La carpeta de trabajo del dueño no se toca**: ni checkout, ni pull, ni stash. Solo se hace `fetch` y se lee de una copia propia. No se usa `git worktree prune`: olvidaría worktrees del dueño en discos desconectados.

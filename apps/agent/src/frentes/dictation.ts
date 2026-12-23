@@ -24,7 +24,7 @@ export interface DictationResult {
 /** Sin etiquetas de hablante ni anotaciones de sonido («[música]»), que nadie dijo. */
 const flat = (s: string) => s.replace(/\*\*[^*\n]{1,40}:\*\*\s*/g, "").replace(/\[[^\]\n]{1,40}\]/g, "").replace(/\s+/g, " ").trim();
 
-async function tidy(text: string): Promise<string | null> {
+async function tidy(text: string, frente: string): Promise<string | null> {
   if (text.split(" ").length < 8) return null;
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), CLEAN_TIMEOUT_MS);
@@ -41,7 +41,7 @@ async function tidy(text: string): Promise<string | null> {
         allowedTools: [],
         abortController: abort,
       },
-    });
+    }, { frente });
     for await (const m of q) if (m.type === "result" && m.subtype === "success") out = m.result.trim();
   } catch {
     return null;
@@ -72,5 +72,5 @@ export async function finishDictation(f: Frente, input: { audio?: File; vivo?: s
   if (!literal) throw new Error("La grabación llegó sin voz. Revisa qué micrófono está usando el navegador.");
   const vocab = await vocabP;
   const fixed = applyVocabulary(literal, vocab.terms, vocab.devueltas);
-  return { literal, texto: (await tidy(fixed.text)) ?? fixed.text, correcciones: fixed.corrections, fuente, ...(aviso ? { aviso } : {}) };
+  return { literal, texto: (await tidy(fixed.text, f.id)) ?? fixed.text, correcciones: fixed.corrections, fuente, ...(aviso ? { aviso } : {}) };
 }

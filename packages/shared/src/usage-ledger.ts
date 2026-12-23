@@ -34,6 +34,8 @@ export interface CallEntry {
   turns: number;
   status: CallStatus;
   project?: string;
+  /** Agente (frente) que la pidió, cuando se sabe sin pasar por el proyecto. */
+  frente?: string;
   ref?: string;
 }
 
@@ -75,6 +77,7 @@ export function parseCallEntry(line: string): CallEntry | null {
     turns: num(r.turns),
     status: typeof r.status === "string" && STATUSES.includes(r.status) ? (r.status as CallStatus) : "ok",
     ...(typeof r.project === "string" && r.project ? { project: r.project } : {}),
+    ...(typeof r.frente === "string" && r.frente ? { frente: r.frente } : {}),
     ...(typeof r.ref === "string" && r.ref ? { ref: r.ref } : {}),
   };
 }

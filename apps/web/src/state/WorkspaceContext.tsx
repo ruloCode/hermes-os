@@ -30,6 +30,9 @@ export type CenterTab =
   | "memoria"
   | "claude";
 
+/** Secciones de la ventana de Ajustes (AjustesDialog). */
+export type SeccionAjustes = "general" | "agentes" | "uso";
+
 interface Workspace {
   // Tab central (los paneles quedan montados y se alternan con hidden).
   tab: CenterTab;
@@ -84,6 +87,10 @@ interface Workspace {
   ui: "agentes" | "clasica";
   setUi: (ui: "agentes" | "clasica") => void;
 
+  /** Ventana de Ajustes abierta en esa sección; null = cerrada. */
+  ajustes: SeccionAjustes | null;
+  setAjustes: (s: SeccionAjustes | null) => void;
+
   // Command palette (⌘K).
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
@@ -107,6 +114,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [claudeSessionId, setClaudeSessionId] = useState<string | null>(null);
   const [claudeTaskId, setClaudeTaskId] = useState<number | null>(null);
   const [taskDetail, setTaskDetail] = useState<DetailTarget | null>(null);
+  const [ajustes, setAjustes] = useState<SeccionAjustes | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [consoleDraft, setConsoleDraft] = useState<string | null>(null);
 
@@ -298,6 +306,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleRail,
       ui,
       setUi,
+      ajustes,
+      setAjustes,
       paletteOpen,
       setPaletteOpen,
       consoleDraft,
@@ -316,6 +326,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       sidebarOpen,
       railOpen,
       ui,
+      ajustes,
       paletteOpen,
       consoleDraft,
       pathname,

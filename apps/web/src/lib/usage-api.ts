@@ -3,7 +3,7 @@
 // que aquí hay TRES resultados y el panel los distingue: dato, motivo dicho por
 // el agente (`error`) y agente que no contesta (`offline`).
 
-import type { CallEntry, UsageSummary } from "@hermes/shared";
+import type { CallEntry, PlanUsage, RepartoDeUso, UsageSummary } from "@hermes/shared";
 import { hermesFetch } from "./hermes";
 
 export type ModelTier = "fast" | "balanced" | "deep" | "frontier";
@@ -87,6 +87,22 @@ async function getUsage<T>(path: string): Promise<UsageResult<T>> {
 /** Resumen por función, modelo y día de los últimos `days` días (1..90). */
 export function getUsageSummary(days: number): Promise<UsageResult<UsageSummaryData>> {
   return getUsage<UsageSummaryData>(`/usage/summary?days=${days}`);
+}
+
+/** En qué se fue lo que gastó Hermes: por agente, tarea y modelo (partes de 1). */
+export function getReparto(days: number): Promise<UsageResult<{ reparto: RepartoDeUso }>> {
+  return getUsage<{ reparto: RepartoDeUso }>(`/usage/reparto?days=${days}`);
+}
+
+/** Límites del plan de Claude. Lo contesta el CLI (~2 s la primera vez) y no trae `ok`. */
+export async function getPlanUsage(): Promise<UsageResult<PlanUsage>> {
+  try {
+    const res = await hermesFetch("/office/plan-usage", { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) return { ok: false, error: `El agente respondió ${res.status}.`, offline: res.status >= 500 };
+    return { ok: true, data: (await res.json()) as PlanUsage };
+  } catch {
+    return { ok: false, error: "El agente no contesta.", offline: true };
+  }
 }
 
 /** Qué modelo usa cada función y los niveles con su precio de lista. */

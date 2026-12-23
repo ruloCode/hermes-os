@@ -3,7 +3,7 @@
 // Empezar una junta y agregar una que ya pasó. Ninguna obliga a elegir
 // proyecto: se propone uno (calendario → agente abierto) y se puede cambiar.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { UNASSIGNED_PROJECT } from "@hermes/shared";
 import { LiveSetupCard } from "@/components/live/LiveSetupCard";
 import { Button } from "@/components/ui/Button";
@@ -27,7 +27,8 @@ function Dialogo({ titulo, children }: { titulo: string; children: React.ReactNo
   const { cerrar } = useJuntas();
   const ref = useRef<HTMLDialogElement>(null);
   // <dialog> nativo: foco atrapado, Esc y vuelta del foco sin librerías.
-  useEffect(() => {
+  // En layout: el close() debe correr antes de quitarlo del DOM, o el foco no vuelve.
+  useLayoutEffect(() => {
     const el = ref.current;
     el?.showModal();
     return () => el?.close();

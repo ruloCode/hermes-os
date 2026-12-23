@@ -23,6 +23,7 @@ import { useHotkeys } from "@/hooks/useHotkeys";
 import { Sidebar } from "./Sidebar";
 import { AgentSidebar } from "@/components/frentes/AgentSidebar";
 import { Icon } from "@/components/frentes/Icon";
+import { AjustesDialog } from "@/components/ajustes/AjustesDialog";
 import { JuntaDialogs } from "@/components/juntas/JuntaDialogs";
 import { useJuntas } from "@/state/JuntasProvider";
 import { Toasts } from "@/components/Toasts";
@@ -191,6 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Avisos flotantes de tareas/runs terminados (mismo SSE de events) */}
       <Toasts events={events} />
       <JuntaDialogs />
+      <AjustesDialog />
       {/* Palette de comandos (⌘K) */}
       <CommandPalette />
       {/* children = páginas marcador (devuelven null); deja el slot presente */}

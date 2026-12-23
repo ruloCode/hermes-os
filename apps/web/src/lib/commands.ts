@@ -7,7 +7,7 @@
 import { useRouter } from "next/navigation";
 import { hermesPost } from "@/lib/hermes";
 import { useVoiceConnect } from "@/hooks/useVoiceConnect";
-import { useWorkspace, type CenterTab } from "@/state/WorkspaceContext";
+import { useWorkspace, type CenterTab, type SeccionAjustes } from "@/state/WorkspaceContext";
 import { useLiveMeeting } from "@/state/LiveMeetingProvider";
 import { useGestureControl } from "@/state/GestureControlProvider";
 import { useUiHands } from "@/state/UiHandsProvider";
@@ -56,6 +56,7 @@ export interface CommandContext {
   /** Sistema → claro → oscuro → sistema. */
   cycleTheme: () => void;
   toggleRail: () => void;
+  openAjustes: (seccion: SeccionAjustes) => void;
 }
 
 export interface HermesCommand {
@@ -233,6 +234,20 @@ export const COMMANDS: HermesCommand[] = [
     run: (ctx) => ctx.navigate("/equipo"),
   },
   {
+    id: "ajustes",
+    label: "Ajustes",
+    slash: "/ajustes",
+    hint: "Apariencia, máquina, agentes y uso",
+    run: (ctx) => ctx.openAjustes("general"),
+  },
+  {
+    id: "ver-uso",
+    label: "Uso del plan",
+    slash: "/uso",
+    hint: "Cuánto llevas de la semana y de la sesión, y en qué se fue",
+    run: (ctx) => ctx.openAjustes("uso"),
+  },
+  {
     id: "ver-gasto",
     label: "Gasto de modelos",
     slash: "/gasto",
@@ -403,6 +418,7 @@ export function useCommandContext(): CommandContext {
     themeLabel: theme.pref,
     cycleTheme: theme.cycle,
     toggleRail: ws.toggleRail,
+    openAjustes: ws.setAjustes,
     startRecording: () => {
       // La etapa `grabacion` significa "esto es lo que toca grabar": esa pieza
       // manda sobre la seleccionada. Sin ninguna, solo navega al Estudio.

@@ -6,8 +6,6 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { MachineSelector } from "@/components/MachineSelector";
 import { PulseChip, PulseSheet } from "@/components/pulse/PulseInbox";
 import { GestureChip } from "@/components/shell/GestureChip";
 import { HermesMark } from "@/components/shell/HermesMark";
@@ -169,7 +167,18 @@ export function AgentSidebar({
               {online ? "Conectado" : "Desconectado"}
             </span>
             <ThemeToggle />
-            <Ajustes />
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                ws.setAjustes("general");
+              }}
+              aria-label="Ajustes"
+              title="Ajustes"
+              className="grid h-7 w-7 cursor-pointer place-items-center rounded-xs text-text-faint transition-colors hover:bg-hover hover:text-text"
+            >
+              <Icon name="puntos" size={16} />
+            </button>
           </div>
         </div>
         <PulseSheet />
@@ -185,50 +194,6 @@ function SidebarLoading({ online }: { online: boolean }) {
       {[0, 1, 2].map((i) => (
         <div key={i} className="skeleton h-10 w-full" />
       ))}
-    </div>
-  );
-}
-
-/** Máquina y vuelta a la interfaz anterior: se usan poco, viven detrás de un botón. */
-function Ajustes() {
-  const ws = useWorkspace();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label="Más opciones"
-        title="Más opciones"
-        className="grid h-7 w-7 cursor-pointer place-items-center rounded-xs text-text-faint transition-colors hover:bg-hover hover:text-text"
-      >
-        <Icon name="puntos" size={16} />
-      </button>
-      {open && (
-        <div className="absolute right-0 bottom-full z-50 mb-2 w-[248px] rounded-md border border-line bg-panel p-2 shadow-[var(--shadow-pop)]">
-          <MachineSelector />
-          <button
-            type="button"
-            onClick={() => ws.setUi("clasica")}
-            className="mt-1 flex h-9 w-full cursor-pointer items-center rounded-sm px-2.5 text-left text-sm text-text-dim transition-colors hover:bg-hover hover:text-text"
-          >
-            Interfaz anterior
-          </button>
-        </div>
-      )}
     </div>
   );
 }

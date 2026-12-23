@@ -32,6 +32,8 @@ type QueryParams = Parameters<typeof query>[0];
 export interface TrackMeta {
   /** Slug del proyecto, si la llamada es de uno. */
   project?: string;
+  /** Agente (frente) que la pide. */
+  frente?: string;
   /** Id de lo que se estaba haciendo (tarea, junta, pieza): para rastrear una línea cara. */
   ref?: string;
 }
@@ -173,6 +175,7 @@ export function trackedQuery(feature: Feature, params: QueryParams, meta: TrackM
       turns: n(result?.num_turns),
       status,
       ...(meta.project ? { project: meta.project } : {}),
+      ...(meta.frente ? { frente: meta.frente } : {}),
       ...(meta.ref ? { ref: meta.ref } : {}),
     };
     ttftAt = null;

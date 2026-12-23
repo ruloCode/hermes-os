@@ -7,9 +7,11 @@
  * 200, como /gym: el panel muestra el motivo tal cual en vez de un "falló".
  */
 import type { Hono } from "hono";
-import { localDay, type CallEntry } from "@hermes/shared";
+import { localDay, repartoDeUso, type CallEntry } from "@hermes/shared";
 import { TIER_MODELS, catalogView, tierModel, tierOf, type ModelTier } from "./agent/models.js";
-import { firstDayWithCalls, readCallsOfDay, usageSummary } from "./usage-ledger.js";
+import { loadFrentes } from "./frentes/store.js";
+import { readSpendLedger } from "./usage.js";
+import { firstDayWithCalls, readCalls, readCallsOfDay, usageSummary } from "./usage-ledger.js";
 
 export const USAGE_DAYS_DEFAULT = 7;
 export const USAGE_DAYS_MAX = 90;
@@ -108,6 +110,19 @@ export function mountUsageRoutes(app: Hono): void {
       const ids = new Set<string>(summary.byModel.map((m) => m.model));
       for (const f of summary.byFeature) for (const m of f.models) ids.add(m);
       return c.json({ ok: true, summary, since, models: describeModels(ids) });
+    } catch (err) {
+      return c.json({ ok: false, error: `No se pudo leer el registro de gasto: ${err instanceof Error ? err.message : String(err)}` });
+    }
+  });
+
+  // En qué se fue: por agente, tarea y modelo, con las corridas por terminal
+  // incluidas. El agente se deduce al leer: mover un proyecto reordena el pasado.
+  app.get("/usage/reparto", async (c) => {
+    const days = parseDays(c.req.query("days"));
+    if (!days.ok) return c.json({ ok: false, error: days.error });
+    try {
+      const [calls, runs] = await Promise.all([readCalls(days.value), readSpendLedger(days.value)]);
+      return c.json({ ok: true, days: days.value, reparto: repartoDeUso(calls, runs, loadFrentes()) });
     } catch (err) {
       return c.json({ ok: false, error: `No se pudo leer el registro de gasto: ${err instanceof Error ? err.message : String(err)}` });
     }
