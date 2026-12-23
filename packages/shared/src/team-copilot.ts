@@ -172,13 +172,14 @@ export function detectOpening(text: string, names: string[] = []): OpeningKind |
 }
 
 /** Frase corta de por qué es ventana (va en el `why` de la tarjeta). */
-export const OPENING_WHY: Record<OpeningKind | "question" | "quiet", string> = {
+export const OPENING_WHY: Record<OpeningKind | "question" | "quiet" | "flow", string> = {
   named: "te nombraron",
   opinion: "pidieron opinión al grupo",
   decision: "se está decidiendo algo",
   problem: "plantearon un problema",
   question: "hicieron una pregunta",
   quiet: "llevas rato sin intervenir",
+  flow: "siguen con el tema",
 };
 
 // ── Repaso al cerrar ───────────────────────────────────────────────────
@@ -205,7 +206,8 @@ export interface TeamWindow {
 /**
  * Las ventanas reales de la reunión = los aportes que el copiloto sopló SOLO
  * (no los pedidos a mano: esos los abriste tú). Si hablaste después de cada
- * una sale del transcript, no del modelo.
+ * una sale del transcript, no del modelo. "Siguen con el tema" no es ventana:
+ * es relleno de huecos y contarlo inflaría el «no hablaste».
  */
 export function teamWindows(
   suggestions: LiveSuggestion[],
@@ -217,7 +219,7 @@ export function teamWindows(
     ? segments.filter((s) => s.final && s.speaker === selfSpeaker && s.text.trim())
     : [];
   return suggestions
-    .filter((s) => s.kind === "aportar" && !s.manual)
+    .filter((s) => s.kind === "aportar" && !s.manual && s.why !== OPENING_WHY.flow)
     .map((s) => ({
       atMs: s.atMs,
       angle: s.angle,

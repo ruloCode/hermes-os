@@ -16,6 +16,13 @@ test("el límite del plan se reconoce y no se confunde con un fallo del análisi
   assert.equal(isPlanLimitError(LIMIT), true);
   assert.equal(isPlanLimitError(new Error("You've hit your weekly limit · resets Nov 20, 1am")), true);
   assert.equal(isPlanLimitError("API Error: 529 Overloaded"), true);
+  // El de 2026-12-07: dígito y guion en el nombre del límite.
+  assert.equal(
+    isPlanLimitError(
+      "Claude Code returned an error result: You've hit your 5-hour limit · resets 6:10pm (America/Bogota)",
+    ),
+    true,
+  );
   assert.equal(isPlanLimitError(new Error("El análisis no produjo un resumen con accionables.")), false);
   assert.equal(isPlanLimitError(new Error("Reached maximum number of turns (16)")), false);
   assert.equal(isPlanLimitError(undefined), false);
@@ -25,6 +32,7 @@ test("la hora de vuelta sale del error, sin la zona entre paréntesis", () => {
   assert.equal(planResetOf(LIMIT), "1:50pm");
   assert.equal(planResetOf("You've hit your weekly limit · resets Nov 20, 1am"), "Nov 20, 1am");
   assert.equal(planResetOf("You've hit your session limit"), null);
+  assert.equal(planResetOf("You've hit your 5-hour limit · resets 6:10pm (America/Bogota)"), "6:10pm");
 });
 
 test("el mensaje dice el motivo y que la transcripción está a salvo", () => {

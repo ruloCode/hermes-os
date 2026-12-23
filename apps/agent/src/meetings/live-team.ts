@@ -51,17 +51,27 @@ export const CONCEPT_ID_PREFIX = "concept-";
 // discusión: más espacio. Que te nombren salta el piso. Con el pool (dos
 // motores en cola) una pregunta encadenada ya no corta a la anterior, así que
 // el piso de pregunta/opinión solo evita el doble disparo de una misma frase.
+// Decisión/problema bajaron de 10 s a 4 s (2026-12-08): en la junta del 1-dic
+// quedaron 34 huecos de más de 30 s sin una sola tarjeta.
 const WINDOW_FLOOR_MS: Record<WhyKey, number> = {
   named: 0,
   question: 1_500,
   opinion: 1_500,
-  decision: 10_000,
-  problem: 10_000,
-  quiet: 12_000,
+  decision: 4_000,
+  problem: 4_000,
+  quiet: 8_000,
+  flow: 0,
 };
 // "Llevas rato sin intervenir": caracteres ajenos desde tu última frase.
 const QUIET_CHARS = 900;
 const QUIET_MIN_INTERVAL_MS = 75_000;
+// "Siguen con el tema": si la conversación sigue y pasó este tiempo sin una
+// tarjeta, sale un aporte aunque nadie pregunte nada (que no queden huecos).
+// Exige algo nuevo que decir: estos caracteres ajenos desde la última tarjeta,
+// contando lo que se está diciendo ahora mismo (el parcial del STT).
+const FLOW_GAP_MS = 15_000;
+const FLOW_MIN_CHARS = 150;
+const FLOW_TICK_MS = 2_000;
 // Conceptos: se agrupa lo ajeno hasta este silencio del motor o este tamaño.
 const CONCEPT_MERGE_MS = 8_000;
 const CONCEPT_MAX_CHARS = 900;
@@ -70,7 +80,7 @@ const EARLY_MIN_CHARS = 15;
 const FULL_CONTEXT_TURNS = 120;
 const FULL_CONTEXT_CHARS = 14_000;
 
-export type WhyKey = OpeningKind | "question" | "quiet";
+export type WhyKey = OpeningKind | "question" | "quiet" | "flow";
 
 interface LogLine {
   label: string;
@@ -94,6 +104,9 @@ export interface TeamCopilotDeps {
   floors?: Partial<Record<WhyKey, number>>;
   conceptMergeMs?: number;
   quietChars?: number;
+  /** "Siguen con el tema": hueco sin tarjeta (ms) y caracteres nuevos mínimos. 0 = apagado. */
+  flowGapMs?: number;
+  flowMinChars?: number;
 }
 
 export class TeamCopilotController implements FastCopilot {
@@ -104,6 +117,15 @@ export class TeamCopilotController implements FastCopilot {
   private lastAutoAt = 0;
   private lastQuietAt = 0;
   private charsSinceSelf = 0;
+  /** Última tarjeta (automática o a mano); arranca con la junta: el hueco se mide desde ahí. */
+  private lastCardAt = Date.now();
+  /** Caracteres ajenos (finales) desde la última tarjeta. */
+  private charsSinceCard = 0;
+  /** Lo que alguien está diciendo AHORA (parcial del STT, aún sin final). */
+  private live: { key: string; label: string; text: string } | null = null;
+  /** Caracteres del parcial en curso que ya vio una tarjeta (no cuentan como nuevos). */
+  private liveSeen = 0;
+  private flowTimer: NodeJS.Timeout | null = null;
   private conceptChars = 0;
   private conceptTimer: NodeJS.Timeout | null = null;
   private seq = 0;
@@ -114,7 +136,12 @@ export class TeamCopilotController implements FastCopilot {
     /** null = sin glosario (el aporte sigue funcionando). */
     private readonly conceptEngine: FastEngine | null,
     private readonly deps: TeamCopilotDeps,
-  ) {}
+  ) {
+    if ((deps.flowGapMs ?? FLOW_GAP_MS) > 0) {
+      this.flowTimer = setInterval(() => this.maybeFlow(), Math.min(FLOW_TICK_MS, deps.flowGapMs ?? FLOW_TICK_MS));
+      this.flowTimer.unref?.();
+    }
+  }
 
   onTurn(turn: NormalizedTurn, selfSpeaker: string | undefined): void {
     if (this.destroyed) return;
@@ -125,20 +152,33 @@ export class TeamCopilotController implements FastCopilot {
     if (turn.final && !this.countedKeys.has(turn.key)) {
       this.countedKeys.add(turn.key);
       this.log.push({ label: turn.speaker, self: isSelf, text });
+      const seen = this.live?.key === turn.key ? this.liveSeen : 0;
+      if (this.live?.key === turn.key) {
+        this.live = null;
+        this.liveSeen = 0;
+      }
       if (isSelf) {
         this.charsSinceSelf = 0; // hablaste: la cuenta de "rato callado" vuelve a cero
       } else {
         this.charsSinceSelf += text.length;
+        this.charsSinceCard += Math.max(0, text.length - seen);
         this.queueConcepts(text);
       }
+    } else if (!turn.final && !isSelf) {
+      if (this.live?.key !== turn.key) this.liveSeen = 0;
+      this.live = { key: turn.key, label: turn.speaker, text };
     }
     if (isSelf || this.firedKeys.has(turn.key)) return;
 
-    // end_of_turn crudo (aún sin puntuación) con pinta de pregunta: gana
-    // ~300-800 ms sobre el final formateado.
+    // end_of_turn crudo (aún sin puntuación): gana ~300-800 ms sobre el final
+    // formateado. Vale para preguntas y también para las otras ventanas (te
+    // nombran, piden opinión, se decide algo, un problema).
     if (!turn.final) {
-      if (turn.endOfTurn && text.length >= EARLY_MIN_CHARS && detectQuestion(text).hit)
-        this.auto(turn.key, detectOpening(text, this.deps.ownerNames) ?? "question", text.slice(-200));
+      if (turn.endOfTurn && text.length >= EARLY_MIN_CHARS) {
+        const early = detectOpening(text, this.deps.ownerNames);
+        if (early || detectQuestion(text).hit)
+          this.auto(turn.key, early ?? "question", text.slice(-200));
+      }
       return;
     }
 
@@ -152,14 +192,40 @@ export class TeamCopilotController implements FastCopilot {
       return;
     }
     const quietChars = this.deps.quietChars ?? QUIET_CHARS;
-    if (this.charsSinceSelf >= quietChars && Date.now() - this.lastQuietAt >= QUIET_MIN_INTERVAL_MS)
+    if (this.charsSinceSelf >= quietChars && Date.now() - this.lastQuietAt >= QUIET_MIN_INTERVAL_MS) {
       this.auto(turn.key, "quiet", null);
+      return;
+    }
+    this.maybeFlow();
+  }
+
+  private markCard(at: number): void {
+    this.lastCardAt = at;
+    this.charsSinceCard = 0;
+    this.liveSeen = this.live?.text.length ?? 0;
+  }
+
+  /**
+   * "Siguen con el tema": nadie preguntó ni se abrió una ventana, pero la
+   * conversación avanza y hace rato que no sale nada. Corre en cada final y en
+   * un tic de 2 s (un monólogo largo no trae finales).
+   */
+  private maybeFlow(): void {
+    if (this.destroyed) return;
+    const gap = this.deps.flowGapMs ?? FLOW_GAP_MS;
+    if (gap <= 0 || Date.now() - this.lastCardAt < gap) return;
+    const fresh = this.charsSinceCard + Math.max(0, (this.live?.text.length ?? 0) - this.liveSeen);
+    if (fresh < (this.deps.flowMinChars ?? FLOW_MIN_CHARS)) return;
+    let last = this.live?.text ?? null;
+    for (let i = this.log.length - 1; !last && i >= 0; i--) if (!this.log[i].self) last = this.log[i].text;
+    this.auto(`flow-${this.seq + 1}`, "flow", last ? last.slice(-200) : null);
   }
 
   /** A mano: full/scaffold = qué aportar · question = una pregunta · explain = de qué hablan. */
   triggerNow(reason?: string, intent?: LiveHelpIntent): void {
     if (this.destroyed) return;
     this.lastAutoAt = Date.now(); // lo pedido a mano cuenta: nada automático encima
+    this.markCard(this.lastAutoAt);
     this.seq += 1;
     const id = `team-${this.seq}`;
     if (intent === "explain") {
@@ -192,6 +258,8 @@ export class TeamCopilotController implements FastCopilot {
     this.destroyed = true;
     if (this.conceptTimer) clearTimeout(this.conceptTimer);
     this.conceptTimer = null;
+    if (this.flowTimer) clearInterval(this.flowTimer);
+    this.flowTimer = null;
     this.helpEngine.destroy();
     this.conceptEngine?.destroy();
   }
@@ -202,6 +270,7 @@ export class TeamCopilotController implements FastCopilot {
     if (now - this.lastAutoAt < floor) return;
     this.firedKeys.add(key);
     this.lastAutoAt = now;
+    this.markCard(now);
     this.charsSinceSelf = 0; // un aporte propuesto también reinicia "rato callado"
     if (why === "quiet") this.lastQuietAt = now;
     this.deps.onWindow?.();
@@ -236,7 +305,7 @@ export class TeamCopilotController implements FastCopilot {
     const chars = this.conceptChars;
     this.conceptChars = 0;
     if (!this.conceptEngine || this.destroyed || chars === 0) return;
-    const ctx = this.contextFor(this.conceptEngine);
+    const ctx = this.contextFor(this.conceptEngine, false);
     if (wordCount(ctx) < CONCEPT_MIN_WORDS) return;
     this.seq += 1;
     this.conceptEngine.generate({
@@ -249,7 +318,7 @@ export class TeamCopilotController implements FastCopilot {
   }
 
   /** La conversación entera si la sesión del motor es nueva; si no, solo lo que aún no vio. */
-  private contextFor(engine: FastEngine): string {
+  private contextFor(engine: FastEngine, withLive = true): string {
     const epoch = engine.epoch?.() ?? 0;
     const cur = this.cursors.get(engine);
     const fresh = !cur || cur.epoch !== epoch;
@@ -258,6 +327,10 @@ export class TeamCopilotController implements FastCopilot {
     const lines = this.log
       .slice(from)
       .map((l) => `${l.self ? `${OWNER} (yo)` : this.deps.nameOf(l.label)}: ${l.text}`);
+    // Lo que se está diciendo ahora (parcial): va al final sin mover el cursor;
+    // cuando llegue su final, entra como línea normal.
+    if (withLive && this.live)
+      lines.push(`${this.deps.nameOf(this.live.label)} (hablando ahora): ${this.live.text}…`);
     if (!lines.length) return fresh ? "(La reunión aún no empieza.)" : "(Sin líneas nuevas.)";
     let body = lines.join("\n");
     if (body.length > FULL_CONTEXT_CHARS) body = body.slice(-FULL_CONTEXT_CHARS);
@@ -317,6 +390,7 @@ Ejemplo literal del formato (dos líneas, nada más):
 Riesgo
 Antes de elegir, definamos qué pasa con un pago que falla tres veces: sin dead-letter lo perdemos sin enterarnos.
 Cuándo callar: SOLO si el momento es saludo, logística (horarios, quién comparte pantalla, "¿me escuchan?") o ${OWNER} acaba de decir exactamente eso. En ese caso responde EXACTAMENTE: —
+MOMENTO «siguen con el tema» (nadie pidió nada, pero hace rato que no le das nada a ${OWNER}): trae lo más útil sobre lo que se está diciendo AHORA — el dato de una reunión anterior o una tarea abierta que conecta, un riesgo, el siguiente paso o la pregunta que lo hace avanzar. Que sea distinto de tus aportes anteriores. Aquí también: solo calla si es saludo o logística.
 NUNCA calles cuando le preguntan algo al grupo ("¿alguna sugerencia?", "¿qué opinan?", "¿en qué estado estamos?"), cuando se está decidiendo algo o cuando te nombran: SIEMPRE hay un aporte. Si no tienes el dato, el aporte es una Pregunta de alcance o un Puente — pero aporta. Al inicio de la reunión, con poca conversación, apóyate en el contexto del proyecto de abajo (tareas, reuniones anteriores, estado).
 
 ### PREGUNTA

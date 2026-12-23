@@ -18,9 +18,13 @@ export const MAX_RECOVER_FAILURES = 3;
 
 const text = (err: unknown): string => (err instanceof Error ? err.message : String(err ?? ""));
 
-/** El plan de Claude se quedó sin cupo (sesión, semana) o la API está saturada. */
+/**
+ * El plan de Claude se quedó sin cupo (sesión, 5 horas, semana) o la API está saturada.
+ * «5-hour limit» (2026-12-07) trae dígito y guion: con `[a-z ]` se contaba como fallo
+ * con trabajo, gastaba los 3 intentos antes del reset y la junta quedaba varada.
+ */
 export function isPlanLimitError(err: unknown): boolean {
-  return /hit your [a-z ]*limit|(session|usage|weekly|rate)[ _-]?limit|limit reached|overloaded/i.test(
+  return /hit your [\w -]*limit|(session|usage|weekly|rate)[ _-]?limit|limit reached|overloaded/i.test(
     text(err),
   );
 }

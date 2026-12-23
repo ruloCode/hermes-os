@@ -8,6 +8,7 @@ import {
   conceptMentioned,
   detectOpening,
   foldText,
+  OPENING_WHY,
   parseConcepts,
   parseContribution,
   parseStrategic,
@@ -146,6 +147,7 @@ describe("teamWindows / teamReviewMarkdown", () => {
       sug({ kind: "aportar", atMs: 10_000, angle: "Riesgo" }),
       sug({ kind: "aportar", atMs: 120_000 }),
       sug({ kind: "aportar", atMs: 200_000, manual: true }),
+      sug({ kind: "aportar", atMs: 210_000, why: OPENING_WHY.flow }),
       sug({ kind: "dato", atMs: 50_000 }),
     ];
     const segments = [seg("B", 20_000, 25_000), seg("A", 130_000, 140_000)];
@@ -222,7 +224,7 @@ const turn = (speaker: string, text: string, final = true): NormalizedTurn => ({
   endOfTurn: final,
 });
 
-function setup(overrides: { quietChars?: number } = {}) {
+function setup(overrides: { quietChars?: number; flowGapMs?: number; flowMinChars?: number } = {}) {
   const help = new RecordingEngine();
   const concepts = new RecordingEngine();
   const ctl = new TeamCopilotController(help, concepts, {
@@ -314,6 +316,46 @@ describe("TeamCopilotController", () => {
     assert.ok(concepts.requests[0].id.startsWith(CONCEPT_ID_PREFIX));
     assert.match(concepts.requests[0].prompt, /dead-letter/);
     assert.match(concepts.requests[0].prompt, /outbox/);
+    ctl.destroy();
+  });
+
+  it("«siguen con el tema»: sin pregunta ni ventana, tras el hueco sale un aporte", async () => {
+    const { help, ctl } = setup({ flowGapMs: 30, flowMinChars: 40 });
+    ctl.onTurn(turn("A", "El admin nuevo queda en una URL de dev esta semana"), "B");
+    assert.equal(help.requests.length, 0, "dentro del hueco, nada");
+    await sleep(80);
+    assert.equal(help.requests.length, 1, "una sola: después del aporte no hay nada nuevo");
+    assert.match(help.requests[0].prompt, /siguen con el tema/);
+    assert.match(help.requests[0].prompt, /URL de dev/);
+    ctl.destroy();
+  });
+
+  it("«siguen con el tema» no sale si no hay nada nuevo que decir", async () => {
+    const { help, ctl } = setup({ flowGapMs: 20, flowMinChars: 200 });
+    ctl.onTurn(turn("A", "Bueno, sí"), "B");
+    await sleep(50);
+    ctl.onTurn(turn("C", "Ok"), "B");
+    assert.equal(help.requests.length, 0);
+    ctl.destroy();
+  });
+
+  it("«siguen con el tema» también corre a mitad de un monólogo (parcial del STT)", async () => {
+    const { help, ctl } = setup({ flowGapMs: 20, flowMinChars: 40 });
+    ctl.onTurn(
+      { ...turn("A", "y lo que propongo es sacar el SDK de Vercel y usar el contrato de Pane", false), endOfTurn: false },
+      "B",
+    );
+    await sleep(80);
+    assert.equal(help.requests.length, 1, "el mismo parcial no vuelve a disparar");
+    assert.match(help.requests[0].prompt, /hablando ahora/);
+    ctl.destroy();
+  });
+
+  it("una ventana en el end_of_turn crudo dispara sin esperar el final", () => {
+    const { help, ctl } = setup();
+    ctl.onTurn({ ...turn("A", "entonces vamos con la opción B para NSA", false), endOfTurn: true }, "B");
+    assert.equal(help.requests.length, 1);
+    assert.match(help.requests[0].prompt, /se está decidiendo algo/);
     ctl.destroy();
   });
 
