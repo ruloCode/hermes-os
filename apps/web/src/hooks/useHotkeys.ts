@@ -11,11 +11,13 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useWorkspace } from "@/state/WorkspaceContext";
+import { useFrentes } from "@/state/FrentesProvider";
 import { DESTS, HOTKEY_DESTS } from "@/components/shell/destinations";
 
 export function useHotkeys() {
   const ws = useWorkspace();
   const router = useRouter();
+  const frentes = useFrentes();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -48,6 +50,17 @@ export function useHotkeys() {
       // acorde con ⌘/Ctrl no es escribir: nadie teclea "⌘3" dentro de una
       // frase, y el navegador ya lo trata como comando.
       if ((e.metaKey || e.ctrlKey) && e.key >= "1" && e.key <= String(HOTKEY_DESTS)) {
+        if (ws.ui === "agentes") {
+          // ⌘1..⌘4 agentes, ⌘5 Juntas, ⌘6 Agenda: el orden de la barra.
+          const n = Number(e.key);
+          const agente = n <= 4 ? frentes.list[n - 1] : undefined;
+          if (!agente && n !== 5 && n !== 6) return;
+          e.preventDefault();
+          if (agente) frentes.open(agente.id);
+          else if (n === 5) ws.showPanel("reuniones");
+          else router.push("/agenda");
+          return;
+        }
         const dest = DESTS[Number(e.key) - 1];
         if (!dest) return;
         e.preventDefault();
@@ -87,5 +100,5 @@ export function useHotkeys() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ws.paletteOpen, ws.selectedProject, ws]);
+  }, [ws.paletteOpen, ws.selectedProject, ws, frentes]);
 }

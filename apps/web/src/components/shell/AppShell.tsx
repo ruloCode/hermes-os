@@ -11,7 +11,7 @@
 // que abre con su propio ViewHeader. Ya no hay topbar global ni barra de voz
 // flotante: el lienzo es 100% contenido.
 
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useTheme } from "@/state/ThemeProvider";
 import { useWorkspace } from "@/state/WorkspaceContext";
@@ -21,6 +21,10 @@ import { useHermesData } from "@/hooks/useHermesData";
 import { useAgentEvents } from "@/hooks/useAgentEvents";
 import { useHotkeys } from "@/hooks/useHotkeys";
 import { Sidebar } from "./Sidebar";
+import { AgentSidebar } from "@/components/frentes/AgentSidebar";
+import { Icon } from "@/components/frentes/Icon";
+import { JuntaDialogs } from "@/components/juntas/JuntaDialogs";
+import { useJuntas } from "@/state/JuntasProvider";
 import { Toasts } from "@/components/Toasts";
 import { CommandPalette } from "@/components/CommandPalette";
 import { VoiceClientTools } from "@/components/VoiceClientTools";
@@ -56,6 +60,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // VoiceDock al pie de la barra lateral, que existe en todas las rutas. `simplified` va siempre en
   // true porque a ~19px de radio el relieve del ruido se lee como suciedad.
   const orbAnchorRef = useRef<HTMLButtonElement>(null);
+  const agentes = ws.ui === "agentes";
+  const juntas = useJuntas();
+  // En pantallas angostas la barra de agentes es una hoja.
+  const [menu, setMenu] = useState(false);
   const getOrbAnchor = useCallback(() => orbAnchorRef.current, []);
 
   // Fuera del workspace (galería /dev/ui, futuras rutas sueltas): sin shell.
@@ -109,12 +117,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         getVolume={getVolume}
       />
 
-      <div className="relative z-2 flex h-screen">
-        <Sidebar anchorRef={orbAnchorRef} />
+      {agentes && (
+        <div className="fixed inset-x-0 top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-chrome px-2 min-[900px]:hidden">
+          <button
+            type="button"
+            onClick={() => setMenu(true)}
+            aria-label="Abrir los agentes"
+            className="grid h-11 w-11 cursor-pointer place-items-center rounded-sm text-text-dim hover:bg-hover hover:text-text"
+          >
+            <Icon name="menu" size={20} />
+          </button>
+          <span className="flex-1 text-sm font-semibold text-text">Hermes</span>
+          <button
+            type="button"
+            onClick={() => (ws.showPanel("reuniones"), juntas.empezar())}
+            className="flex h-9 cursor-pointer items-center gap-2 rounded-sm border border-line-3 px-3 text-sm text-text"
+          >
+            <span className="h-2 w-2 rounded-full bg-red" />
+            {juntas.enVivo ? "Junta en vivo" : "Empezar junta"}
+          </button>
+        </div>
+      )}
+      <div className={`relative z-2 flex h-screen ${agentes ? "max-[899px]:h-dvh max-[899px]:pt-12" : ""}`}>
+        {agentes ? (
+          <AgentSidebar anchorRef={orbAnchorRef} open={menu} onClose={() => setMenu(false)} onStart={juntas.empezar} />
+        ) : (
+          <Sidebar anchorRef={orbAnchorRef} />
+        )}
         {/* El lienzo: una hoja enmarcada sobre el cromo. `px-6` es el margen
             que el ViewHeader de cada vista anula (-mx-6) para ir a sangre. */}
-        <main className="app-canvas my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex min-h-0 flex-1 flex-col px-6 pb-5">
+        <main className={`app-canvas my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden ${agentes ? "max-[899px]:m-0 max-[899px]:rounded-none max-[899px]:border-0" : ""}`}>
+          <div className="flex min-h-0 flex-1 flex-col px-6 pb-5 max-[599px]:px-4">
             <div className={`min-h-0 flex-1 ${view === "orquestador" ? "flex flex-col" : "hidden"}`}>
               <OrquestadorView />
             </div>
@@ -157,6 +190,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Avisos flotantes de tareas/runs terminados (mismo SSE de events) */}
       <Toasts events={events} />
+      <JuntaDialogs />
       {/* Palette de comandos (⌘K) */}
       <CommandPalette />
       {/* children = páginas marcador (devuelven null); deja el slot presente */}

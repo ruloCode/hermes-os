@@ -177,6 +177,8 @@ export async function streamChat(
     onSession?: (sdkSessionId: string) => void;
     /** Recibe cada paso agéntico (tool_use) del turno, en orden. */
     onTool?: (step: ChatToolStep) => void;
+    /** Conversación de un frente: el agente lleva su sesión, sus repos y su alcance. */
+    front?: string;
   },
 ): Promise<void> {
   const headers: Record<string, string> = {
@@ -188,6 +190,7 @@ export async function streamChat(
   };
   // Foco de conversación: el agente centra el system prompt en este proyecto.
   if (opts?.project) headers["X-Hermes-Project"] = opts.project;
+  if (opts?.front) headers["X-Hermes-Front"] = opts.front;
 
   const response = await hermesFetch(`/v1/chat/completions`, {
     method: "POST",

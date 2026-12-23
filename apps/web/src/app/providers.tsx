@@ -11,6 +11,9 @@ import { WorkspaceProvider } from "@/state/WorkspaceContext";
 import { VidaProvider } from "@/state/VidaProvider";
 import { EstudioProvider } from "@/state/EstudioProvider";
 import { LiveMeetingProvider } from "@/state/LiveMeetingProvider";
+import { FrentesProvider } from "@/state/FrentesProvider";
+import { DictationProvider } from "@/state/DictationProvider";
+import { JuntasProvider } from "@/state/JuntasProvider";
 import { ClassPipProvider } from "@/components/live/ClassPip";
 import { GestureControlProvider } from "@/state/GestureControlProvider";
 import { UiHandsProvider } from "@/state/UiHandsProvider";
@@ -32,6 +35,9 @@ import { BootGate } from "@/components/boot/BootGate";
  *  - VidaProvider          → poll único de finanzas+hábitos (Finanzas·Hábitos·Inglés)
  *  - EstudioProvider       → poll único del pipeline de contenido (ESTUDIO)
  *  - LiveMeetingProvider   → junta EN VIVO (mic + WS): sobrevive a navegar
+ *  - FrentesProvider       → agentes por frente: lista, conversación y turnos en curso
+ *  - DictationProvider     → dictado (⌥Espacio): un solo motor para toda la app
+ *  - JuntasProvider        → empezar/agregar una junta y cuál acta está abierta
  *  - ClassPipProvider      → ventanita flotante de la clase de inglés (una sola)
  *  - GestureControlProvider→ control por gestos (webcam → cursor del sistema)
  *  - UiHandsProvider       → manos sobre la UI (cursor de mano + clic + scroll)
@@ -55,6 +61,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
                   <VidaProvider>
                     <EstudioProvider>
                     <LiveMeetingProvider>
+                    <FrentesProvider>
+                    <DictationProvider>
+                    <JuntasProvider>
                     <ClassPipProvider>
                       <GestureControlProvider>
                         <UiHandsProvider>
@@ -70,6 +79,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
                         </UiHandsProvider>
                       </GestureControlProvider>
                     </ClassPipProvider>
+                    </JuntasProvider>
+                    </DictationProvider>
+                    </FrentesProvider>
                     </LiveMeetingProvider>
                     </EstudioProvider>
                   </VidaProvider>

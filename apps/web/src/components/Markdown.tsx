@@ -42,7 +42,7 @@ function DocRef({ refName, label }: { refName: string; label: string }) {
 function renderInline(text: string, kp: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   const re =
-    /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^\]]+\]\])|(\*[^*\n]+\*|_[^_\n]+_)|(\[[^\]]+\]\([^)]+\))/g;
+    /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^\]]+\]\])|(\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_]))|(\[[^\]]+\]\([^)]+\))/gu;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;

@@ -80,6 +80,10 @@ interface Workspace {
   railOpen: boolean;
   toggleRail: () => void;
 
+  /** Interfaz por agentes (v7) o la barra completa de antes. Se recuerda en este navegador. */
+  ui: "agentes" | "clasica";
+  setUi: (ui: "agentes" | "clasica") => void;
+
   // Command palette (⌘K).
   paletteOpen: boolean;
   setPaletteOpen: (open: boolean) => void;
@@ -143,6 +147,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       return !v;
     });
+
+  const [ui, setUiState] = useState<"agentes" | "clasica">("agentes");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("hermes_ui") === "clasica") setUiState("clasica");
+    } catch {
+      /* sin localStorage */
+    }
+  }, []);
+  const setUi = (next: "agentes" | "clasica") => {
+    setUiState(next);
+    try {
+      localStorage.setItem("hermes_ui", next);
+    } catch {
+      /* vale solo para esta vez */
+    }
+  };
 
   const selectedProjectData = projects.find((p) => p.slug === selectedProject);
   const selectedProjectName = selectedProjectData?.name;
@@ -275,6 +296,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleSidebar,
       railOpen,
       toggleRail,
+      ui,
+      setUi,
       paletteOpen,
       setPaletteOpen,
       consoleDraft,
@@ -292,6 +315,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       taskDetail,
       sidebarOpen,
       railOpen,
+      ui,
       paletteOpen,
       consoleDraft,
       pathname,

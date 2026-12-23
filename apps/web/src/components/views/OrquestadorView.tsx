@@ -34,6 +34,8 @@ import { LinearIssueView } from "@/components/LinearIssueView";
 import { VozView } from "@/components/VozView";
 import { MemoryView } from "@/components/views/MemoryView";
 import { CommandChips } from "@/components/CommandChips";
+import { FrenteView } from "@/components/frentes/FrenteView";
+import { JuntasView } from "@/components/juntas/JuntasView";
 import { OWNER } from "@/lib/owner";
 
 // De madrugada no son "buenos días": a la 1:17 a. m. el saludo mentía.
@@ -64,7 +66,9 @@ export function OrquestadorView() {
   // El hero vive en la consola vacía. Ya no depende de si hay llamada: la
   // conversación pasa en el VoiceDock, así que "qué sigue" puede seguir
   // visible mientras hablas — que es justo lo que quieres mirando.
-  const hero = ws.tab === "consola" && consolaVacia;
+  // v7: el centro es la conversación del agente y Juntas; el resto de tabs es el mismo.
+  const agentes = ws.ui === "agentes";
+  const hero = !agentes && ws.tab === "consola" && consolaVacia;
 
   const activosList = projects.filter((p) => p.estado === "activo");
   const pendientes = activosList.reduce((n, p) => n + (p.tareas_pendientes?.length ?? 0), 0);
@@ -90,7 +94,7 @@ export function OrquestadorView() {
       task: p.tareas_pendientes[0].replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, "$1"),
     }));
 
-  const showRail = RAIL_TABS.has(ws.tab);
+  const showRail = RAIL_TABS.has(ws.tab) && !(agentes && ws.tab !== "claude");
 
   // Cada tab (Consola, Tareas, Reuniones…) abre con SU ViewHeader: ahí van sus
   // controles (filtro de proyecto, nueva sesión, pestañas). Inicio no lleva —
@@ -130,6 +134,11 @@ export function OrquestadorView() {
 
           {/* Consola: protagonista cuando hay conversación. `ghost` = sin
               marco; el hilo es el contenido, no una caja más. */}
+          {agentes ? (
+            <TabPanel show={ws.tab === "consola"}>
+              <FrenteView />
+            </TabPanel>
+          ) : (
           <div
             className={`flex w-full flex-col ${ws.tab === "consola" ? "" : "hidden"} ${
               // En hero el composer va PEGADO al saludo (sin flex-1 que lo
@@ -164,6 +173,7 @@ export function OrquestadorView() {
               </div>
             )}
           </div>
+          )}
 
           {/* Qué sigue: la PRÓXIMA tarea de cada proyecto, a un clic de
               conversarla. */}
@@ -235,11 +245,15 @@ export function OrquestadorView() {
             )}
           </TabPanel>
           <TabPanel show={ws.tab === "reuniones"}>
-            <MeetingsPanel
-              project={ws.selectedProject}
-              projectName={ws.selectedProjectName}
-              onExecute={(run, task) => (task ? ws.openTaskRun(task, run) : ws.openRun(run))}
-            />
+            {agentes ? (
+              <JuntasView active={ws.tab === "reuniones"} />
+            ) : (
+              <MeetingsPanel
+                project={ws.selectedProject}
+                projectName={ws.selectedProjectName}
+                onExecute={(run, task) => (task ? ws.openTaskRun(task, run) : ws.openRun(run))}
+              />
+            )}
           </TabPanel>
           <TabPanel show={ws.tab === "memoria"}>
             <MemoryView memories={memories} online={online} />

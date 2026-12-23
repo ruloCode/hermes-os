@@ -6,7 +6,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useHermesData } from "@/hooks/useHermesData";
-import { useWorkspace, type CenterTab } from "@/state/WorkspaceContext";
+import { useRouter } from "next/navigation";
+import { useWorkspace } from "@/state/WorkspaceContext";
+import { useFrentes } from "@/state/FrentesProvider";
+import { DESTS, destKey } from "@/components/shell/destinations";
 import { COMMANDS, useCommandContext } from "@/lib/commands";
 
 interface Item {
@@ -16,7 +19,7 @@ interface Item {
   /** Lo que se MUESTRA (sin el verbo repetido: el grupo ya lo dice). */
   title?: string;
   hint?: string;
-  group: "comando" | "proyecto" | "tab";
+  group: "agente" | "comando" | "proyecto" | "tab";
   disabled?: boolean;
   /** Por qué está apagada (antes solo bajaba la opacidad y se leía rota). */
   disabledReason?: string;
@@ -25,6 +28,7 @@ interface Item {
 
 // Grupos con nombre (patrón Raycast/Linear): el orden del registry se respeta.
 const GROUP_LABEL: Record<Item["group"], string> = {
+  agente: "Agentes",
   comando: "Comandos",
   proyecto: "Enfocar proyecto",
   tab: "Ir a",
@@ -34,6 +38,12 @@ const GROUP_LABEL: Record<Item["group"], string> = {
 const MAX_ITEMS = 80;
 
 const GROUP_ICON: Record<Item["group"], React.ReactNode> = {
+  agente: (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="4" y="4" width="16" height="16" rx="5" />
+      <path d="M9.500 10.500v3M14.500 10.500v3" />
+    </svg>
+  ),
   comando: (
     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z" />
@@ -59,20 +69,13 @@ function Kbd({ children }: { children: React.ReactNode }) {
   );
 }
 
-const TABS: { id: CenterTab; label: string }[] = [
-  { id: "voz", label: "Voz en vivo" },
-  { id: "consola", label: "Consola" },
-  { id: "actividad", label: "Actividad" },
-  { id: "tareas", label: "Tareas" },
-  { id: "reuniones", label: "Reuniones" },
-  { id: "memoria", label: "Memoria" },
-  { id: "claude", label: "Claude Code" },
-];
-
 export function CommandPalette() {
   const ws = useWorkspace();
   const ctx = useCommandContext();
   const { projects } = useHermesData();
+  const frentes = useFrentes();
+  const router = useRouter();
+  const nueva = ws.ui === "agentes";
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -88,7 +91,44 @@ export function CommandPalette() {
 
   const items = useMemo<Item[]>(() => {
     const close = () => ws.setPaletteOpen(false);
+    const vistas: Item[] = [
+      ...DESTS.map((d) => ({
+        id: `tab:${destKey(d)}`,
+        label: `Ir a: ${d.label}`,
+        title: d.label,
+        group: "tab" as const,
+        run: () => {
+          close();
+          if (d.kind === "tab") ws.showPanel(d.tab);
+          else if (d.href === "/") ws.showPanel("consola");
+          else router.push(d.href);
+        },
+      })),
+      {
+        id: "tab:ui",
+        label: nueva ? "Interfaz anterior" : "Interfaz por agentes",
+        group: "tab" as const,
+        run: () => {
+          close();
+          ws.setUi(nueva ? "clasica" : "agentes");
+        },
+      },
+    ];
     const all: Item[] = [
+      ...(nueva
+        ? frentes.list.map((f) => ({
+            id: `ag:${f.id}`,
+            label: `Abrir: ${f.nombre}`,
+            title: f.nombre,
+            hint: f.porRevisar ? `${f.porRevisar} por revisar` : undefined,
+            group: "agente" as const,
+            run: () => {
+              close();
+              frentes.open(f.id);
+            },
+          }))
+        : []),
+      ...(nueva ? vistas : []),
       ...COMMANDS.map((c) => ({
         id: `cmd:${c.id}`,
         label: c.label,
@@ -120,16 +160,7 @@ export function CommandPalette() {
           ws.focusProject(p.slug);
         },
       })),
-      ...TABS.map((t) => ({
-        id: `tab:${t.id}`,
-        label: `Ir a: ${t.label}`,
-        title: t.label,
-        group: "tab" as const,
-        run: () => {
-          close();
-          ws.showPanel(t.id);
-        },
-      })),
+      ...(nueva ? [] : vistas),
     ];
     const q = query.trim().toLowerCase();
     if (!q) return all;
@@ -137,7 +168,7 @@ export function CommandPalette() {
       (i) => i.label.toLowerCase().includes(q) || i.hint?.toLowerCase().includes(q),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, projects, ws.selectedProject, ws.paletteOpen, ctx.liveMeetingActive]);
+  }, [query, projects, ws.selectedProject, ws.paletteOpen, ctx.liveMeetingActive, frentes.list, nueva]);
 
   useEffect(() => setCursor(0), [query]);
 
@@ -290,12 +321,12 @@ export function CommandPalette() {
           </span>
           <span className="hidden items-center gap-3 sm:flex">
             <span className="flex items-center gap-1.5">
-              <Kbd>⌘1–9</Kbd>
-              vistas
+              <Kbd>{nueva ? "⌘1–6" : "⌘1–9"}</Kbd>
+              {nueva ? "agentes y vistas" : "vistas"}
             </span>
             <span className="flex items-center gap-1.5">
-              <Kbd>⌘B</Kbd>
-              barra lateral
+              <Kbd>{nueva ? "⌥ Espacio" : "⌘B"}</Kbd>
+              {nueva ? "dictar" : "barra lateral"}
             </span>
           </span>
         </div>

@@ -1,0 +1,57 @@
+// Cliente de los frentes (`/frentes*`): barra, conversación, ficha y dictado.
+
+import type { Correccion, FrenteFicha, FrenteMessage, FrenteResumen, FrenteSpec, MeetingSummary, RepoState } from "@hermes/shared";
+import { hermesFetch, hermesGet, hermesPost } from "./hermes";
+
+export interface JuntaFila extends MeetingSummary {
+  frente: string;
+  specs: { total: number; porRevisar: number };
+}
+
+export interface DictadoFinal {
+  literal: string;
+  texto: string;
+  correcciones: Correccion[];
+  fuente: "audio" | "vivo";
+  aviso?: string;
+}
+
+export interface SpecDetalle {
+  spec: FrenteSpec;
+  docs: { nombre: string; md: string }[];
+}
+
+const at = (id: string, rest = "") => `/frentes/${encodeURIComponent(id)}${rest}`;
+
+export const getFrentes = () => hermesGet<FrenteResumen[]>("/frentes");
+export const getFicha = (id: string) => hermesGet<FrenteFicha>(at(id));
+export const getMessages = (id: string) => hermesGet<FrenteMessage[]>(at(id, "/messages"));
+export const syncRepos = (id: string) => hermesPost<RepoState[]>(at(id, "/sync"));
+export const getJuntas = (fresh = false) => hermesGet<JuntaFila[]>(`/frentes/juntas${fresh ? "?fresh=1" : ""}`);
+/** Las specs del agente y las juntas que ya se convirtieron (o van en camino). */
+export const getSpecs = (id: string) => hermesGet<{ specs: FrenteSpec[]; juntas: string[] }>(at(id, "/specs"));
+export const getSpec = (id: string, spec: string) => hermesGet<SpecDetalle>(at(id, `/specs/${encodeURIComponent(spec)}`));
+
+export type AccionSpec = "aprobar" | "implementar" | "subir" | "descartar" | "cambiar";
+export const decidirSpec = (id: string, spec: string, accion: AccionSpec, texto?: string) =>
+  hermesPost<{ ok: true; spec: FrenteSpec } | { ok: false; error: string }>(at(id, `/specs/${encodeURIComponent(spec)}/${accion}`), { texto });
+export const sacarSpecs = (id: string, project: string, meetingId: string) =>
+  hermesPost<{ ok: boolean; encolada: boolean }>(at(id, `/juntas/${encodeURIComponent(project)}/${encodeURIComponent(meetingId)}/specs`));
+export const deshacerNota = (id: string, undoId: string) => hermesPost<{ ok: boolean; error?: string }>(at(id, `/nota/${encodeURIComponent(undoId)}/deshacer`));
+
+export function editVocabulario(id: string, change: { agregar?: string; quitar?: string; devolver?: Correccion }) {
+  return hermesPost<{ ok: boolean; vocabulario: string[] }>(at(id, "/vocabulario"), change);
+}
+
+/** Texto final de un dictado: la grabación (si hay) y lo que se vio al hablar. */
+export async function finishDictado(id: string, audio: Blob | null, vivo: string): Promise<DictadoFinal> {
+  const form = new FormData();
+  if (audio) form.append("audio", audio, "dictado.webm");
+  form.append("vivo", vivo);
+  const res = await hermesFetch(at(id, "/dictate"), { method: "POST", body: form });
+  if (res.status === 413) throw new Error("El dictado es demasiado largo para procesarlo de una vez.");
+  if (!res.ok) throw new Error(`El agente respondió ${res.status}.`);
+  const data = (await res.json()) as ({ ok: true } & DictadoFinal) | { ok: false; error: string };
+  if (!data.ok) throw new Error(data.error);
+  return data;
+}

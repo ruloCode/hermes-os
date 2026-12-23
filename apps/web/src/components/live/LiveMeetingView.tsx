@@ -7,6 +7,7 @@ import { PanelState } from "@/components/ui/PanelState";
 import { ViewHeader } from "@/components/ui/ViewHeader";
 import { Button } from "@/components/ui/Button";
 import { fmtLiveClock, useLiveMeeting } from "@/state/LiveMeetingProvider";
+import { LiveFocus } from "./LiveFocus";
 import { LiveCoachStrip } from "./LiveCoachStrip";
 import { LiveTranscript } from "./LiveTranscript";
 import { LiveSuggestionsRail } from "./LiveSuggestionsRail";
@@ -22,8 +23,11 @@ import { useClassPip } from "./ClassPip";
  * ViewHeader. Sin él (dentro de /ingles, que ya tiene su cabecera) va una
  * barra compacta propia.
  */
-export function LiveMeetingView({ asView = false }: { asView?: boolean } = {}) {
+export function LiveMeetingView({ asView = false, foco = false }: { asView?: boolean; foco?: boolean } = {}) {
   const live = useLiveMeeting();
+  // `foco`: una ayuda a la vez (interfaz por agentes). La vista completa queda a un clic.
+  const [completa, setCompleta] = useState(false);
+  const enFoco = foco && !completa && !live.isClass;
   const pip = useClassPip();
   const what = live.isClass ? "la clase" : "la junta";
   const { projects } = useHermesData();
@@ -64,7 +68,7 @@ export function LiveMeetingView({ asView = false }: { asView?: boolean } = {}) {
   const frame = (body: React.ReactNode) =>
     asView ? (
       <div className="flex h-full min-h-0 flex-col">
-        <ViewHeader title="Reuniones" meta={projectName} />
+        <ViewHeader title={foco ? "Juntas" : "Reuniones"} meta={projectName} />
         <div className="min-h-0 flex-1">{body}</div>
       </div>
     ) : (
@@ -142,6 +146,11 @@ export function LiveMeetingView({ asView = false }: { asView?: boolean } = {}) {
 
   const liveControls = (
     <>
+      {foco && !live.isClass && (
+        <Button variant="ghost" onClick={() => setCompleta((v) => !v)}>
+          {completa ? "Una ayuda a la vez" : "Vista completa"}
+        </Button>
+      )}
       <span className="hidden md:block">
         <LiveSourceMeters />
       </span>
@@ -242,13 +251,17 @@ export function LiveMeetingView({ asView = false }: { asView?: boolean } = {}) {
         )}
 
         {/* ── Transcript + copiloto ────────────────────────────────── */}
-        <div className="flex min-h-0 flex-1 gap-3 max-lg:flex-col">
-          <LiveTranscript />
-          <LiveSuggestionsRail />
-        </div>
+        {enFoco ? (
+          <LiveFocus />
+        ) : (
+          <div className="flex min-h-0 flex-1 gap-3 max-lg:flex-col">
+            <LiveTranscript />
+            <LiveSuggestionsRail />
+          </div>
+        )}
 
         {/* ── Coach en vivo (se omite sin datos) ───────────────────── */}
-        <LiveCoachStrip />
+        {!enFoco && <LiveCoachStrip />}
 
         {/* ── Banners (estado real, nunca decorativos) ─────────────── */}
         <MicWarningBanner />
