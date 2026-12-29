@@ -1,5 +1,6 @@
 "use client";
 
+import { desktopApp } from "@/lib/desktop";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
@@ -37,7 +38,8 @@ interface SpeechRecognitionLike {
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 function getCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === "undefined") return null;
+  // En la app de Mac el reconocedor de Chrome existe pero no funciona (es un servicio de Google).
+  if (typeof window === "undefined" || desktopApp()) return null;
   const w = window as unknown as {
     SpeechRecognition?: SpeechRecognitionCtor;
     webkitSpeechRecognition?: SpeechRecognitionCtor;

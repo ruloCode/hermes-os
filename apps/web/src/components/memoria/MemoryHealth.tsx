@@ -128,6 +128,17 @@ export function MemoryHealth() {
         </p>
       )}
 
+      {status.copia && (
+        <p className="mt-1 text-xs text-text-faint">
+          {status.copia.error
+            ? `La copia falló: ${status.copia.error}`
+            : status.copia.ultima
+              ? `Copia ${ago(status.copia.ultima)} · ${fmt(status.copia.notas)} notas · ${status.copia.enDisco ? "también en el segundo disco" : "solo en este equipo"}`
+              : "Sin copia todavía"}
+          {ago(status.notas?.ultimaVersion ?? null) ? ` · notas guardadas en historial ${ago(status.notas!.ultimaVersion)}` : ""}
+        </p>
+      )}
+
       {open && (
         <div className="mt-2 grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
           <ul className="min-w-0">

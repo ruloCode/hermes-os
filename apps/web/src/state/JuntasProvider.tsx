@@ -14,13 +14,14 @@ export interface JuntaRef {
   id: string;
 }
 
-type Dialogo = { kind: "empezar" } | { kind: "agregar"; texto: string } | null;
+type Dialogo = { kind: "empezar"; delAgente: boolean } | { kind: "agregar"; texto: string } | null;
 type Proceso = { estado: "corriendo" } | { estado: "error"; error: string } | null;
 
 interface Juntas {
   dialogo: Dialogo;
   /** Abre el diálogo, o lleva a la junta si ya hay una en vivo. */
-  empezar: () => void;
+  /** `delAgente`: es una junta del agente abierto; el calendario no la cambia de proyecto. */
+  empezar: (delAgente?: boolean) => void;
   agregar: (texto?: string) => void;
   cerrar: () => void;
   enVivo: boolean;
@@ -89,7 +90,7 @@ export function JuntasProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<Juntas>(
     () => ({
       dialogo,
-      empezar: () => (live.active ? ws.showPanel("reuniones") : setDialogo({ kind: "empezar" })),
+      empezar: (delAgente = false) => (live.active ? ws.showPanel("reuniones") : setDialogo({ kind: "empezar", delAgente })),
       agregar: (texto = "") => setDialogo({ kind: "agregar", texto }),
       cerrar: () => setDialogo(null),
       enVivo,

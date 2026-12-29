@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 import { FINANCE_CATEGORIES } from "@hermes/shared";
 import { env } from "../env.js";
 import { queryCodeGraph } from "../code-graph.js";
+import { enNube } from "../nube/modo.js";
+import { NUBE_TOOLS } from "../nube/tools.js";
 import { saveMemory, searchMemory, savePreference } from "../memory.js";
 import { searchKnowledge, knowledgeToText } from "../knowledge.js";
 import { readProjects } from "../vault/projects.js";
@@ -1176,6 +1178,7 @@ const HERMES_TOOLS = [
   cloudAgentAskTool,
   cloudAgentCreateTool,
   tekerIaTool,
+  ...(enNube() ? NUBE_TOOLS : []),
   // Cuerpo en el teléfono (Hermes Phone): reenvían por /phone/ws; la
   // confirmación de lo que tiene efectos la hace el teléfono.
   ...PHONE_TOOLS,

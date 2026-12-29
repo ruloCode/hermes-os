@@ -6,7 +6,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { AgentActivityEvent } from "@hermes/shared";
-import { sseUrl } from "@/lib/hermes";
+import { EN_NUBE, sseUrl } from "@/lib/hermes";
 
 const LIMIT = 60;
 
@@ -23,6 +23,7 @@ export function AgentEventsProvider({ children }: { children: React.ReactNode })
   const sourceRef = useRef<EventSource | null>(null);
 
   useEffect(() => {
+    if (EN_NUBE) return;
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout>;
 

@@ -5,6 +5,7 @@ import { looksLikeSilence, type LiveHelpIntent, type LiveSuggestion, type LiveSu
 import { SuggestionBody } from "./SuggestionBody";
 import { AutoHelpToggle } from "@/components/ingles/AutoHelpToggle";
 import { ClassHelpFeed } from "./ClassHelpFeed";
+import { useJuntaUi } from "@/components/juntas/junta-ui";
 import { fmtLiveClock, useLiveMeeting } from "@/state/LiveMeetingProvider";
 
 // Tipo de sugerencia = CATEGORÍA, no estado: etiqueta en gris (v4 le daba a
@@ -73,7 +74,7 @@ const CLASS_HELP: { intent: LiveHelpIntent; label: string; title: string }[] = [
  * "Soplar ahora". En ≥lg es columna a la derecha; bajo lg cae a strip
  * horizontal con snap debajo del transcript.
  */
-export function LiveSuggestionsRail() {
+export function LiveSuggestionsRail({ clase = "lg:max-wide:w-[380px] wide:w-[440px] max-lg:h-[220px]" }: { clase?: string } = {}) {
   const live = useLiveMeeting();
 
   return (
@@ -81,7 +82,7 @@ export function LiveSuggestionsRail() {
       aria-label="Sugerencias del copiloto"
       // Ojo Tailwind v4 del repo: `wide:` se emite ANTES que `lg:` → el lg
       // se acota con lg:max-wide: para que ambos anchos convivan.
-      className="flex shrink-0 flex-col lg:max-wide:w-[300px] wide:w-[340px] max-lg:h-[156px] max-lg:w-full"
+      className={`flex min-h-0 shrink-0 flex-col max-lg:w-full ${clase}`}
     >
       <div className="mb-2 flex min-h-7 shrink-0 items-center justify-between gap-2">
         <span className="text-xs font-medium text-text-dim">
@@ -147,6 +148,27 @@ export function LiveSuggestionsRail() {
       {/* Historial: lo que se genera se queda (nada se pisa ni desaparece). */}
       {live.isClass ? <ClassHelpFeed /> : <MeetingHelpFeed />}
     </aside>
+  );
+}
+
+/** La última ayuda en una línea, para no perderla mientras se pregunta. */
+export function UltimaAyuda({ onAbrir, clase = "" }: { onAbrir(): void; clase?: string }) {
+  const live = useLiveMeeting();
+  // La misma que encabeza la lista: la del momento más reciente de la junta.
+  const s = live.suggestions
+    .filter((x) => !live.dismissed.has(x.id))
+    .reduce<LiveSuggestion | null>((a, b) => (a && a.atMs >= b.atMs ? a : b), null);
+  if (!s) return null;
+  return (
+    <button
+      type="button"
+      onClick={onAbrir}
+      title="Ver las ayudas"
+      className={`flex shrink-0 cursor-pointer items-center gap-2 rounded-sm border border-line bg-panel px-2.5 py-1.5 text-left text-xs transition-colors hover:border-line-2 hover:bg-hover ${clase}`}
+    >
+      <span className="shrink-0 font-medium text-text-dim">{(KIND_STYLE[s.kind] ?? KIND_STYLE.decir).label}</span>
+      <span className="min-w-0 flex-1 truncate text-text">{s.text}</span>
+    </button>
   );
 }
 
@@ -260,6 +282,7 @@ export function MeetingHelpFeed({ compact = false }: { compact?: boolean }) {
 
 function MeetingCard({ item, latest, compact }: { item: FeedItem; latest: boolean; compact: boolean }) {
   const live = useLiveMeeting();
+  const ui = useJuntaUi();
   const label = item.streaming
     ? (STREAM_LABEL[item.kind] ?? "Dilo ahora")
     : (KIND_STYLE[item.kind] ?? KIND_STYLE.decir).label;
@@ -284,6 +307,16 @@ function MeetingCard({ item, latest, compact }: { item: FeedItem; latest: boolea
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-1.5">
+          {!item.streaming && ui && (
+            <button
+              type="button"
+              onClick={() => ui.citar(item.text)}
+              title="Preguntar sobre esta ayuda"
+              className="h-5 cursor-pointer rounded-xs px-1 text-2xs text-text-faint opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-text focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+            >
+              Preguntar
+            </button>
+          )}
           {!item.streaming && !compact && (
             <button
               type="button"

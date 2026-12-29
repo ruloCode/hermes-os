@@ -19,6 +19,8 @@ import { crearConsentimiento } from "./google-consentimiento.js";
 import { permisosDe, responderPermiso } from "./permisos.js";
 import { crearRegistro, PermisoRechazado, type Conector } from "./registro.js";
 import { conectorDeServidor } from "./servidores.js";
+import { probarFal } from "./fal.js";
+import { faltaLlave, llaveDe } from "./llaves.js";
 
 const consentimiento = crearConsentimiento({
   clientId: env.GOOGLE_OAUTH_CLIENT_ID,
@@ -159,6 +161,16 @@ CONECTORES.push(
     puede: [{ texto: "Hablar y escuchar en las llamadas", escribe: false }],
     falta: () => (env.ELEVENLABS_API_KEY ? null : "Falta ELEVENLABS_API_KEY en el .env."),
     probar: () => probarLlave("ElevenLabs", "https://api.elevenlabs.io/v1/models", { "xi-api-key": env.ELEVENLABS_API_KEY }),
+  },
+  {
+    id: "fal",
+    categoria: "hermes",
+    nombre: "fal",
+    resumen: "Crea y edita imágenes",
+    conectar: null,
+    puede: [{ texto: "Crear y editar imágenes en la conversación (cada una se paga)", escribe: true }],
+    falta: () => faltaLlave("fal"),
+    probar: () => probarFal(llaveDe("fal") ?? ""),
   },
   {
     id: "assemblyai",

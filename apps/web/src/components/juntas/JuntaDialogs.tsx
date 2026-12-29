@@ -18,7 +18,7 @@ import { useWorkspace } from "@/state/WorkspaceContext";
 
 export function JuntaDialogs() {
   const j = useJuntas();
-  if (j.dialogo?.kind === "empezar") return <Empezar />;
+  if (j.dialogo?.kind === "empezar") return <Empezar delAgente={j.dialogo.delAgente} />;
   if (j.dialogo?.kind === "agregar") return <Agregar inicial={j.dialogo.texto} />;
   return null;
 }
@@ -99,11 +99,13 @@ function Proyecto({ value, onChange, ubicar }: { value: string; onChange: (v: st
 
 const primero = (f: ReturnType<typeof useFrentes>) => f.active?.proyectos[0]?.slug ?? f.list.find((x) => x.proyectos.length)?.proyectos[0]?.slug ?? "";
 
-function Empezar() {
+function Empezar({ delAgente }: { delAgente: boolean }) {
   const { cerrar } = useJuntas();
   const f = useFrentes();
   const ws = useWorkspace();
   const live = useLiveMeeting();
+  // Empezada desde un agente con proyectos, la junta es suya.
+  const suyos = delAgente ? (f.active?.proyectos ?? []) : [];
   const [project, setProject] = useState(() => primero(f));
   const [title, setTitle] = useState("");
   const [nota, setNota] = useState<string | null>(null);
@@ -118,6 +120,7 @@ function Empezar() {
       if (!r.event || !r.project) return;
       const min = (Date.parse(r.event.startsAt) - Date.now()) / 60_000;
       if (min > 90 || min < -60 || tocado.current) return;
+      if (suyos.length && !suyos.some((p) => p.slug === r.project)) return;
       setProject(r.project);
       setTitle(r.event.title);
       setNota(`En tu calendario: ${r.event.title}, ${hora(r.event.startsAt)}`);
@@ -125,22 +128,25 @@ function Empezar() {
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const { projects } = useHermesData();
   const name = projects.find((p) => p.slug === project)?.name ?? project;
   return (
-    <Dialogo titulo="Empezar junta">
+    <Dialogo titulo={suyos.length ? `Empezar junta de ${f.active?.nombre}` : "Empezar junta"}>
       <div className="space-y-4">
         {nota && <p className="text-sm text-text-dim">{nota}</p>}
-        <Proyecto
-          value={project}
-          ubicar={false}
-          onChange={(v) => {
-            tocado.current = true;
-            setProject(v);
-          }}
-        />
+        {suyos.length !== 1 && (
+          <Proyecto
+            value={project}
+            ubicar={false}
+            onChange={(v) => {
+              tocado.current = true;
+              setProject(v);
+            }}
+          />
+        )}
         <label className="block">
           <span className="mb-1.5 block text-sm text-text-dim">Título, si quieres ponerle uno</span>
           <input

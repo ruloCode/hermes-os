@@ -4,13 +4,16 @@
 // dictado ocupa este mismo lugar, así lo que dijo el agente sigue a la vista.
 
 import { useEffect, useRef, useState } from "react";
+import { respondiendo } from "@hermes/shared";
 import { plural, reloj } from "@/lib/fechas";
 import { useVoiceConnect } from "@/hooks/useVoiceConnect";
 import { useDictation } from "@/state/DictationProvider";
 import { useFrentes } from "@/state/FrentesProvider";
+import { useJuntas } from "@/state/JuntasProvider";
 import { Button } from "@/components/ui/Button";
 import { getModelos, type ModelosChat } from "@/lib/frentes-api";
 import { Bandeja } from "./Adjuntos";
+import { Cola } from "./Cola";
 import { Icon } from "./Icon";
 import { Menu } from "./Menu";
 
@@ -40,7 +43,7 @@ export function Compositor({ onTranscripcion }: { onTranscripcion: (text: string
 }
 
 /** El dictado en curso. `onEnviar` lo manda a otro lado que la conversación (una spec). */
-export function DictadoActivo({ nombre, onEnviar }: { nombre: string; onEnviar?: (text: string) => void }) {
+export function DictadoActivo({ nombre, onEnviar }: { nombre: string; onEnviar?: (text: string) => boolean | void }) {
   const d = useDictation();
   return d.estado === "oyendo" || d.estado === "pausa" ? <Dictando nombre={nombre} /> : <Revisar nombre={nombre} onEnviar={onEnviar} />;
 }
@@ -51,8 +54,9 @@ function Escribir({ onTranscripcion }: { onTranscripcion: (text: string) => void
   const ref = useRef<HTMLTextAreaElement>(null);
   const id = f.active?.id ?? "";
   const text = f.borradores[id] ?? "";
-  const busy = !!f.turno && !f.turno.terminado;
+  const busy = !!f.turno && !f.turno.error;
   const nombre = f.active?.nombre ?? "Hermes";
+  const juntas = useJuntas();
   const voz = useVoiceConnect();
   const enLlamada = voz.connected || voz.connecting;
   // La voz arranca sabiendo de qué frente se habla.
@@ -81,6 +85,8 @@ function Escribir({ onTranscripcion }: { onTranscripcion: (text: string) => void
 
   return (
     <div>
+      <Cola />
+      {f.fallos[id] && <Aviso tone="red">No salió el mensaje. {f.fallos[id]}</Aviso>}
       {d.pendiente && (
         <Aviso>
           <span className="min-w-0 flex-1">Quedó un dictado sin enviar, de {reloj(d.pendiente.segundos)}.</span>
@@ -118,6 +124,9 @@ function Escribir({ onTranscripcion }: { onTranscripcion: (text: string) => void
             boton={<Icon name="mas" size={20} />}
             clase={SUAVE}
             opciones={[
+              juntas.enVivo
+                ? { id: "empezar", texto: "Ir a la junta en vivo", onClick: () => juntas.empezar() }
+                : { id: "empezar", texto: "Empezar junta", nota: "Hermes escucha y te ayuda en vivo", onClick: () => juntas.empezar(true) },
               { id: "archivos", texto: "Imágenes o archivos", nota: "También puedes pegarlos o arrastrarlos", onClick: () => archivos.current?.click() },
               { id: "junta", texto: "Una junta que ya pasó", nota: "Su audio o su transcripción", onClick: () => onTranscripcion("") },
             ]}
@@ -135,6 +144,7 @@ function Escribir({ onTranscripcion }: { onTranscripcion: (text: string) => void
           />
           <textarea
             ref={ref}
+            data-compositor
             rows={1}
             value={text}
             aria-label={`Mensaje para ${nombre}`}
@@ -150,19 +160,25 @@ function Escribir({ onTranscripcion }: { onTranscripcion: (text: string) => void
                 e.preventDefault();
                 send();
               }
+              // Como en la terminal: ↑ trae lo último que escribiste, para corregirlo.
+              if (e.key === "ArrowUp" && !text) {
+                const ultimo = f.messages?.findLast((m) => m.role === "user" && m.content)?.content;
+                if (ultimo) (e.preventDefault(), f.setBorrador(id, ultimo));
+              }
             }}
-            placeholder={`Escribe a ${nombre}`}
+            placeholder={busy ? "Escribe lo que sigue" : `Escribe a ${nombre}`}
             className="max-h-[200px] min-w-0 flex-1 resize-none self-center bg-transparent px-1.5 py-1 text-md leading-relaxed text-text outline-none placeholder:text-text-faint"
           />
           <button type="button" onClick={() => void d.empezar()} disabled={!!d.bloqueado} aria-label="Dictar" title={d.bloqueado ?? "Dictar (⌥ Espacio)"} className={SUAVE}>
             <Icon name="mic" size={18} />
           </button>
-          {busy ? (
-            <button type="button" onClick={f.stop} aria-label="Detener la respuesta" title="Detener la respuesta" className={FUERTE}>
+          {busy && (
+            <button type="button" onClick={f.stop} aria-label="Detener la respuesta" title="Detener la respuesta" className={hayAlgo ? SUAVE : FUERTE}>
               <Icon name="parar" size={20} />
             </button>
-          ) : hayAlgo || !voz.configured ? (
-            <button type="submit" disabled={!puede} aria-label="Enviar" title={subiendo ? "Espera a que suban los archivos" : "Enviar (Enter)"} className={FUERTE}>
+          )}
+          {busy && !hayAlgo ? null: hayAlgo || !voz.configured ? (
+            <button type="submit" disabled={!puede} aria-label={busy ? "Poner en cola" : "Enviar"} title={subiendo ? "Espera a que suban los archivos" : busy ? "Poner en cola (Enter)" : "Enviar (Enter)"} className={FUERTE}>
               <Icon name="enviar" size={18} />
             </button>
           ) : (
@@ -292,13 +308,13 @@ function Dictando({ nombre }: { nombre: string }) {
   );
 }
 
-function Revisar({ nombre, onEnviar }: { nombre: string; onEnviar?: (text: string) => void }) {
+function Revisar({ nombre, onEnviar }: { nombre: string; onEnviar?: (text: string) => boolean | void }) {
   const d = useDictation();
   const f = useFrentes();
   const [literal, setLiteral] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
   const espera = d.estado === "terminando";
-  const busy = f.active?.id === d.frente && !!f.turno && !f.turno.terminado;
+  const busy = respondiendo(f.turnos[d.frente ?? ""]);
   const subiendo = !onEnviar && (f.adjuntos[d.frente ?? ""] ?? []).some((a) => a.estado === "subiendo");
   const text = literal ? d.literal : d.texto;
   useEffect(() => {
@@ -311,8 +327,8 @@ function Revisar({ nombre, onEnviar }: { nombre: string; onEnviar?: (text: strin
   const send = () => {
     if (onEnviar) {
       if (!text.trim() || espera) return;
-      onEnviar(text);
-      return d.enviado();
+      // false = no salió: lo dicho no se borra.
+      return onEnviar(text) === false ? undefined : d.enviado();
     }
     // Se le envía a quien se le dictó, aunque ahora esté abierto otro agente.
     const to = d.frente ?? undefined;
@@ -385,9 +401,9 @@ function Revisar({ nombre, onEnviar }: { nombre: string; onEnviar?: (text: strin
         <button
           type="button"
           onClick={send}
-          disabled={espera || subiendo || (busy && !onEnviar) || !text.trim()}
+          disabled={espera || subiendo || !text.trim()}
           aria-label={onEnviar ? "Pedir este cambio" : `Enviar a ${nombre}`}
-          title={busy ? `${nombre} todavía está respondiendo` : onEnviar ? "Pedir este cambio (⌘ Enter)" : `Enviar a ${nombre} (⌘ Enter)`}
+          title={onEnviar ? "Pedir este cambio (⌘ Enter)" : busy ? "Poner en cola (⌘ Enter)" : `Enviar a ${nombre} (⌘ Enter)`}
           className={FUERTE}
         >
           <Icon name="enviar" size={18} />

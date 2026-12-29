@@ -1,5 +1,6 @@
 "use client";
 
+import { desktopApp } from "@/lib/desktop";
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { micDisplayName, pickMicDevice, type MicDeviceInfo } from "@hermes/shared";
 
@@ -507,6 +508,13 @@ export function useLiveMeetingAudio(): LiveMeetingAudio {
       systemAudioErrorRef.current = "compartiste sin marcar «Compartir audio de la pestaña»";
       return false;
     }
+    if (audioTrack.readyState === "ended") {
+      // Sin permiso, macOS entrega una pista muerta en vez de un error.
+      display.getTracks().forEach((t) => t.stop());
+      systemAudioErrorRef.current =
+        "falta el permiso: Ajustes del Sistema → Privacidad y seguridad → Grabación de audio del sistema";
+      return false;
+    }
     displayRef.current = display;
     audioTrack.onended = () => {
       // "Dejar de compartir" a media junta: degradar a mic-only, avisar.
@@ -524,7 +532,8 @@ export function useLiveMeetingAudio(): LiveMeetingAudio {
   }, [stopDisplay]);
 
   const enableSystemAudio = useCallback(
-    () => (sourceRef.current === "app" ? enableAppAudio() : enableTabAudio()),
+    // En la app de Mac el sonido sale de ESTA Mac; el ayudante del agente capta el del centro.
+    () => (sourceRef.current === "app" && !desktopApp() ? enableAppAudio() : enableTabAudio()),
     [enableAppAudio, enableTabAudio],
   );
 

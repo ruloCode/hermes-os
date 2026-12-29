@@ -34,6 +34,8 @@ export interface MemoriaStatus {
   engine: { active: string | null; ready: boolean; reason: string | null };
   engines: MemoriaEngine[];
   proposals: { pending: number };
+  notas?: { ultimaVersion: string | null };
+  copia?: { ultima: string | null; notas: number; enDisco: string | null; error: string | null };
   lastSearch: { at: string; mode: string; ms: number; why?: string } | null;
 }
 

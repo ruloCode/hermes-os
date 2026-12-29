@@ -6,7 +6,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import type { Memory, ProjectStatus } from "@hermes/shared";
-import { hermesGet } from "@/lib/hermes";
+import { EN_NUBE, hermesGet } from "@/lib/hermes";
 
 export interface Stats {
   memories: number;
@@ -44,6 +44,11 @@ export function HermesDataProvider({ children }: { children: React.ReactNode }) 
     let alive = true;
     const load = async () => {
       try {
+        if (EN_NUBE) {
+          await hermesGet("/health");
+          if (alive) setData((d) => (d.online ? d : { ...d, online: true }));
+          return;
+        }
         const [s, p, m] = await Promise.all([
           hermesGet<Stats>("/stats"),
           hermesGet<ProjectStatus[]>("/projects"),

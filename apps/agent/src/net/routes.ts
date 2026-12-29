@@ -22,6 +22,12 @@ export interface AgentRoutes {
   lan: string | null;
   /** Tailscale: https://<nombre>.ts.net (tailscale serve) o http://100.x.y.z:<puerto>. */
   tailnet: string | null;
+  /**
+   * El túnel público de ahora. Su dirección cambia en cada arranque y se
+   * publicaba solo en Supabase: con el proyecto restringido (24-dic-2026) el
+   * teléfono se quedaba sin ruta fuera de casa. En casa la aprende de /health.
+   */
+  tunnel?: string;
 }
 
 /** ¿Es una IPv4 del rango que Tailscale reparte (100.64.0.0/10, CGNAT)? */
@@ -46,6 +52,21 @@ export function detectTailnetIp(ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = ne
   return null;
 }
 
+const TUNNEL_METRICS = process.env.HERMES_TUNNEL_METRICS || "http://127.0.0.1:8654";
+let tunnel: string | null = null;
+
+/** Le pregunta a cloudflared (en esta misma máquina) por la dirección vigente. */
+export async function refreshTunnel(fetcher: typeof fetch = fetch): Promise<string | null> {
+  try {
+    const r = await fetcher(`${TUNNEL_METRICS}/quicktunnel`, { signal: AbortSignal.timeout(2_000) });
+    const { hostname } = (await r.json()) as { hostname?: unknown };
+    tunnel = typeof hostname === "string" && /^[a-z0-9-]+\.trycloudflare\.com$/.test(hostname) ? `https://${hostname}` : null;
+  } catch {
+    tunnel = null;
+  }
+  return tunnel;
+}
+
 /** Las rutas de este agente ahora mismo. `HERMES_TAILNET_URL` manda (nombre MagicDNS con https). */
 export function currentRoutes(
   opts: { lanIp?: string | null; tailnetIp?: string | null; tailnetUrl?: string; port?: number; machine?: string } = {},
@@ -58,6 +79,7 @@ export function currentRoutes(
     machine: opts.machine ?? env.MACHINE_NAME,
     lan: lanIp ? `http://${lanIp}:${port}` : null,
     tailnet: tsUrl || (tsIp ? `http://${tsIp}:${port}` : null),
+    ...(tunnel ? { tunnel } : {}),
   };
 }
 
@@ -69,6 +91,7 @@ let lastPublished = "";
  * en la tabla y en los logs). Devuelve lo publicado o null.
  */
 export async function publishRoutes(): Promise<AgentRoutes | null> {
+  if (env.HUB) await refreshTunnel();
   if (!env.HUB || !supabase) return null;
   const routes = currentRoutes();
   const key = JSON.stringify(routes);

@@ -31,7 +31,9 @@ import { scopeHook, type TurnScope } from "../frentes/scope.js";
 import { apps } from "../conectores/index.js";
 import { soltarPermisos } from "../conectores/permisos.js";
 import { puenteDeApp } from "../conectores/puente.js";
+import { IMAGENES_TOOL, MOSTRAR_TOOL, imagenesMcp } from "../conectores/imagenes.js";
 import { SERVIDOR_TOOL, servidorMcp } from "../frentes/servidor.js";
+import { toolsApagadas } from "../nube/modo.js";
 import { CHAT_MAX_TURNS, chatToolDenial } from "./chat-session-policy.js";
 
 /**
@@ -216,6 +218,8 @@ export interface RunTurnOptions {
   onDelta?: (text: string) => void;
   /** Avisa el session id del SDK apenas llega el init (para tabs/resume). */
   onSession?: (sdkSessionId: string) => void;
+  /** Resumen del razonamiento, a medida que llega. `nueva` = empieza otra idea. */
+  onThinking?: (text: string, nueva: boolean) => void;
   /** Avisa cada tool_use del turno (la consola los pinta como pasos). */
   onTool?: (step: ChatToolStep) => void;
   /**
@@ -225,6 +229,8 @@ export interface RunTurnOptions {
   signal?: AbortSignal;
   /** Tools que NO existen en este turno (p. ej. finanzas desde un teléfono sin huella: finance/guard.ts). */
   disallowedTools?: string[];
+  /** Hay dónde pedirle un sí al dueño. Sin él, solo el chat de la web: los demás no pueden cambiar nada en las apps. */
+  pidePermiso?: boolean;
   /** Conversación de un frente: hasta dónde puede leer y escribir (frentes/scope.ts). */
   scope?: TurnScope;
   /** El agente (frente) de la conversación: decide qué apps conectadas tiene. */
@@ -265,8 +271,11 @@ export class TurnCollector {
   emitted = false;
   private deltasSeen = false;
   private announced?: string;
+  private otraIdea = true;
+  /** Empezó otro bloque de texto (hubo un paso en medio): va en párrafo aparte. */
+  private otroTexto = false;
 
-  constructor(private readonly opts: Pick<RunTurnOptions, "onDelta" | "onSession" | "onTool" | "taskId">) {}
+  constructor(private readonly opts: Pick<RunTurnOptions, "onDelta" | "onSession" | "onTool" | "onThinking" | "taskId">) {}
 
   announce(sdkSessionId: string): void {
     this.sdkSessionId = sdkSessionId;
@@ -288,10 +297,19 @@ export class TurnCollector {
     // Streaming de texto (partial message events del SDK)
     if (m.type === "stream_event") {
       const ev = m.event;
+      if (ev?.type === "content_block_start") {
+        if (ev.content_block?.type === "thinking") this.otraIdea = true;
+        if (ev.content_block?.type === "text") this.otroTexto = this.deltasSeen;
+      }
+      if (ev?.type === "content_block_delta" && ev.delta?.type === "thinking_delta" && ev.delta.thinking) {
+        this.opts.onThinking?.(ev.delta.thinking as string, this.otraIdea);
+        this.otraIdea = false;
+      }
       if (ev?.type === "content_block_delta" && ev.delta?.type === "text_delta") {
         this.deltasSeen = true;
         this.emitted = true;
-        this.opts.onDelta?.(ev.delta.text as string);
+        this.opts.onDelta?.(`${this.otroTexto ? "\n\n" : ""}${ev.delta.text as string}`);
+        this.otroTexto = false;
       }
       return false;
     }
@@ -395,9 +413,11 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
   const profile = profileOf(opts);
   const spec = profileSpec(profile);
   const servidor = opts.scope?.servidor;
+  const apagadas = toolsApagadas(HERMES_TOOL_NAMES);
+  const sinEstas = [...(opts.disallowedTools ?? []), ...apagadas];
   if (opts.frente) opts.signal?.addEventListener("abort", () => soltarPermisos(opts.frente!), { once: true });
   const suyas = opts.frente ? apps.de(opts.frente) : [];
-  const puentes = Object.fromEntries(suyas.map((a) => [a.id, puenteDeApp(apps, a, opts.frente!, profile === "chat-web")]));
+  const puentes = Object.fromEntries(suyas.map((a) => [a.id, puenteDeApp(apps, a, opts.frente!, opts.pidePermiso ?? profile === "chat-web")]));
   return {
     cwd: opts.cwd || env.VAULT_PATH || process.cwd(),
     systemPrompt: p.systemPrompt,
@@ -405,6 +425,8 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
     // En la sesión viva del chat el CLI lo cuenta por mensaje (CHAT_MAX_TURNS), igual que aquí.
     maxTurns: CHAT_MAX_TURNS,
     includePartialMessages: true,
+    // El chat muestra el resumen del razonamiento; sin esto llega vacío. No cambia el costo.
+    ...(channelOf(opts) === "chat" ? { thinking: { type: "adaptive" as const, display: "summarized" as const } } : {}),
     settingSources: [],
     // Sin `env`: trackedQuery pone childEnv() — el hijo NO hereda las llaves
     // del .env (ver child-env.ts). Las tools de Hermes corren en ESTE proceso.
@@ -413,15 +435,16 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
     // el costo en contexto es el índice y no todos los procedimientos.
     plugins: [{ type: "local" as const, path: PLUGIN_DIR }],
     hooks: opts.scope ? { ...SKILL_USE_HOOKS, PreToolUse: [scopeHook(opts.scope, opts.cwd || process.cwd())] } : SKILL_USE_HOOKS,
-    ...(spec.builtinTools ? { tools: spec.builtinTools } : {}),
+    ...(spec.builtinTools ? { tools: spec.builtinTools.filter((t) => !apagadas.includes(t)) } : {}),
     ...(p.resume ? { resume: p.resume } : {}),
     ...(p.abort ? { abortController: p.abort } : {}),
-    mcpServers: { ...sdkMcpServers(profile), ...(servidor ? { servidor: servidorMcp(servidor.frente, servidor.config) } : {}), ...puentes },
-    allowedTools: [...sdkAllowedTools(profile), ...(servidor ? [SERVIDOR_TOOL] : []), ...suyas.map((a) => `mcp__${a.id}`)],
-    ...(opts.disallowedTools?.length ? { disallowedTools: opts.disallowedTools } : {}),
+    mcpServers: { ...sdkMcpServers(profile), ...(servidor ? { servidor: servidorMcp(servidor.frente, servidor.config) } : {}), ...(opts.frente ? { imagenes: imagenesMcp(opts.frente, opts.scope?.roots) } : {}), ...puentes },
+    allowedTools: [...sdkAllowedTools(profile), ...(servidor ? [SERVIDOR_TOOL] : []), ...(opts.frente ? [IMAGENES_TOOL, MOSTRAR_TOOL] : []), ...suyas.map((a) => `mcp__${a.id}`)],
+    ...(sinEstas.length ? { disallowedTools: sinEstas } : {}),
     permissionMode: "default",
     canUseTool: async (toolName, input) => {
       const trace = p.trace;
+      if (apagadas.includes(toolName)) return { behavior: "deny", message: "Eso no existe en la nube." };
       // Doble seguro: si una tool apagada llegara a pedirse, se niega aquí también.
       if (opts.disallowedTools?.includes(toolName)) return { behavior: "deny", message: "Finanzas está bloqueada en el teléfono." };
       // Chat: nada en segundo plano (un Bash de fondo abre un turno propio del

@@ -28,9 +28,11 @@ Este archivo es un ÍNDICE: lo que se carga en cada sesión. El detalle de cada 
 | Lente (tarjetas para gafas) | `docs/contexto/lente.md` | evento `cue`, /lente, gafas |
 | Articulación y gimnasio | `docs/contexto/articulacion-gimnasio.md` | reglas de articulación, «Dilo más claro», /gimnasio |
 | Dojo de algoritmos | `docs/contexto/dojo.md` | /dojo, Pyodide, trazador |
+| Bobul (enseña a niños, todo local) | `docs/contexto/bobul.md` | `apps/bobul`, labios sincronizados, retos, voz local |
 | Entender (tutor de proyecto) | `docs/contexto/entender.md` | /entender, pizarra, modo voz |
 | Inglés: tutora, clase en vivo y plan | `docs/contexto/ingles.md` | tutora por voz, clase por Meet, compañera, plan |
 | Red, centro y multi-máquina | `docs/contexto/red-y-multimaquina.md` | rutas LAN/Tailscale, hub, varias máquinas, transferencias |
+| Nube (tareas en el servidor propio) | `docs/contexto/nube.md` | /nube, `infra/nube`, buzón de Azure, correr cambios con las Macs apagadas |
 | Modo avión (modelo local) | `docs/contexto/modo-avion.md` | llama-server, chat sin internet |
 | Hermes Phone, compañero y juntas desde el teléfono | `docs/contexto/hermes-phone.md` | /phone/ws, avisos, foco, finanzas desde avisos, compañero |
 | Acceso remoto y app Expo (heredada) | `docs/contexto/movil-expo-y-acceso-remoto.md` | túnel, JWT, subida por partes, jobs durables |
@@ -49,6 +51,7 @@ Este archivo es un ÍNDICE: lo que se carga en cada sesión. El detalle de cada 
 | Oficina de agentes 3D | `docs/contexto/oficina.md` | /oficina |
 | Sala de Agentes 3D | `docs/contexto/sala.md` | /sala |
 | RuloView | `docs/contexto/ruloview.md` | /ruloview |
+| App de Mac (Electron) | `docs/contexto/app-de-mac.md` | `apps/desktop`, instalar en otra Mac, audio de llamadas en la app |
 | Dashboard: marca, diseño y shell | `docs/contexto/dashboard.md` | **cualquier cambio de interfaz web** (y `docs/ui-v5-grafito.md`) |
 | v6 «Núcleo» (noviembre 2026) | `openspec/changes/v6-nucleo/` | gasto, memoria v2, sesión del chat, preparación de junta, repaso de inglés, finanzas de hoy, pulso, teléfono |
 

@@ -159,6 +159,10 @@ export interface FastEngineOptions {
   feature?: Feature;
   /** Proyecto / junta, para rastrear el gasto. */
   meta?: TrackMeta;
+  /** Cuánto se espera una respuesta (default 20 s: una ayuda tarde ya no sirve). */
+  timeoutMs?: number;
+  /** Lo que contesta el motor falso (HERMES_COPILOT=fake). */
+  fakeAnswer?: string;
 }
 
 /** Motor de la capa rápida (real o fake según HERMES_COPILOT); null = apagado. */
@@ -257,6 +261,8 @@ export interface FastEngine {
    * reenviar la conversación entera.
    */
   epoch?(): number;
+  /** Corta UN pedido, esperando o en curso (sale como `aborted`). */
+  cancel?(id: string): void;
 }
 
 class FastCopilotController implements FastCopilot {
@@ -384,6 +390,7 @@ class SdkFastEngine implements FastEngine {
   private readonly maxQueue: number;
   private readonly feature: Feature;
   private readonly meta: TrackMeta;
+  private readonly timeoutMs: number;
   private sessions = 0;
 
   constructor(
@@ -395,6 +402,7 @@ class SdkFastEngine implements FastEngine {
     this.maxQueue = Math.max(1, opts.maxQueue ?? 2);
     this.feature = opts.feature ?? "copilot.fast";
     this.meta = opts.meta ?? {};
+    this.timeoutMs = opts.timeoutMs ?? TURN_TIMEOUT_MS;
     this.ensureSession();
     // Warm-up: paga el arranque del proceso CLI antes del primer trigger real.
     this.enqueue(
@@ -445,12 +453,17 @@ class SdkFastEngine implements FastEngine {
       timer: null,
       flush: null,
     };
-    owner.timer = setTimeout(() => this.cancelOwner(owner), TURN_TIMEOUT_MS);
+    owner.timer = setTimeout(() => this.cancelOwner(owner), this.timeoutMs);
     this.active = owner;
     this.queue.push(owner);
     if (!silent) this.onEvent({ type: "start", id: req.id, trigger: req.trigger, kind: req.kind });
     this.ensureSession(); // recrea la sesión si murió (best-effort)
     this.wake?.();
+  }
+
+  cancel(id: string): void {
+    const owner = [...this.queue, ...this.yielded].find((o) => o.req.id === id);
+    if (owner) this.cancelOwner(owner);
   }
 
   /** Cancela el turno que la UI esperaba (pisado por un trigger nuevo). */
@@ -571,7 +584,9 @@ class SdkFastEngine implements FastEngine {
                 .map((b) => b.text)
                 .join("")
             : "";
-          this.finalize(text);
+          // Llega un mensaje por bloque: el de razonamiento viene sin texto y no
+          // cierra el turno (sin texto en ningún bloque, lo cierra el `result`).
+          if (text) this.finalize(text);
         } else if (msg.type === "result") {
           const r = msg as { subtype?: string; ttft_ms?: number; duration_ms?: number };
           if (r.ttft_ms != null)
@@ -821,12 +836,20 @@ class FakeFastEngine implements FastEngine {
   private readonly timers = new Map<string, NodeJS.Timeout[]>();
   private currentId: string | null = null;
   private readonly interrupt: boolean;
+  private readonly answer: string;
 
   constructor(
     private readonly onEvent: (ev: FastCopilotEvent) => void,
     opts: FastEngineOptions = {},
   ) {
     this.interrupt = opts.interrupt ?? true;
+    this.answer = opts.fakeAnswer ?? FAKE_ANSWER;
+  }
+
+  cancel(id: string): void {
+    if (!this.timers.has(id)) return;
+    this.clear(id);
+    this.onEvent({ type: "aborted", id });
   }
 
   generate(req: FastGenRequest): void {
@@ -835,7 +858,7 @@ class FakeFastEngine implements FastEngine {
       this.clear(this.currentId);
     }
     this.currentId = req.id;
-    const answer = (req.kind && FAKE_BY_KIND[req.kind]) || FAKE_ANSWER;
+    const answer = (req.kind && FAKE_BY_KIND[req.kind]) || this.answer;
     const startedAt = Date.now();
     const half = Math.ceil(answer.length / 2);
     this.onEvent({ type: "start", id: req.id, trigger: req.trigger, kind: req.kind });

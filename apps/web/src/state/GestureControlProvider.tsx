@@ -26,6 +26,7 @@
 // (handler de SignActionsBridge). La config vive en el agente
 // (GET/PUT /input/gestures/signs) y se edita en el panel SignsPanel.
 
+import { desktopApp } from "@/lib/desktop";
 import {
   createContext,
   useCallback,
@@ -827,7 +828,7 @@ export function GestureControlProvider({ children }: { children: ReactNode }) {
       handVisible,
       pinching,
       active: phase === "tracking" || phase === "starting",
-      hudSupported: typeof window !== "undefined" && !!window.documentPictureInPicture,
+      hudSupported: typeof window !== "undefined" && !!window.documentPictureInPicture && !desktopApp(),
       hudOpen,
       start,
       stop,

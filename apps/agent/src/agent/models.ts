@@ -51,6 +51,7 @@ interface FeatureDef {
 export const FEATURES = {
   // ── Conversación y trabajo ────────────────────────────────────────────
   chat: { tier: "balanced", legacyEnv: ["HERMES_MODEL"], label: "Chat" },
+  "chat.ideas": { tier: "fast", thinking: "off", label: "Chat: razonamiento en español" },
   task: { tier: "deep", legacyEnv: ["HERMES_MODEL"], label: "Tareas (/tasks, voz)" },
   scheduled: { tier: "balanced", label: "Tareas programadas (las nuevas; las viejas conservan su modelo)" },
   "executions.analysis": { tier: "fast", label: "Análisis de una ejecución" },
@@ -64,6 +65,7 @@ export const FEATURES = {
   "meetings.ingest": { tier: "deep", effort: "medium", label: "Acta de junta" },
   "meetings.strategic": { tier: "balanced", thinking: "off", legacyEnv: ["HERMES_COPILOT_DEEP_MODEL"], label: "Junta: loop estratégico" },
   "meetings.project": { tier: "balanced", thinking: "off", legacyEnv: ["HERMES_MEETING_PROJECT_MODEL"], label: "Juntas: ubicar una grabación sin proyecto" },
+  "meetings.chat": { tier: "balanced", thinking: "off", label: "Junta: preguntas del chat" },
   "meetings.prep": { tier: "balanced", thinking: "off", label: "Preparación de junta" },
   "copilot.fast": { tier: "fast", thinking: "off", legacyEnv: ["HERMES_COPILOT_MODEL"], label: "Junta: capa rápida" },
   "copilot.polish": { tier: "fast", thinking: "off", legacyEnv: ["HERMES_COPILOT_MODEL"], label: "Junta: «dilo más claro»" },
@@ -76,6 +78,7 @@ export const FEATURES = {
   // ── Frentes ───────────────────────────────────────────────────────────
   "meetings.cross": { tier: "deep", effort: "medium", label: "Junta: qué trabajo de código dejó" },
   "meetings.specs": { tier: "deep", effort: "medium", label: "Junta: escribir specs" },
+  "notas.ubicar": { tier: "fast", thinking: "off", label: "Nota rápida: quién y cuándo" },
   "dictation.clean": { tier: "fast", thinking: "off", label: "Dictado: ordenar el texto" },
   // ── Aprender ──────────────────────────────────────────────────────────
   "english.report": { tier: "balanced", label: "Inglés: reporte de sesión" },

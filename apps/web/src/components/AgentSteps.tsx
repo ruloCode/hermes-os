@@ -23,6 +23,8 @@ const VERB: Record<string, string> = {
   Task: "Lanzó un subagente",
   search_knowledge: "Buscó en el conocimiento",
   servidor: "Habló con el servidor",
+  crear_imagen: "Creó una imagen",
+  mostrar_archivo: "Mostró un archivo",
   save_memory: "Guardó en memoria",
   search_memory: "Buscó en la memoria",
   save_preference: "Guardó una preferencia",
@@ -73,7 +75,7 @@ const FAMILY_PATH: Record<Family, string> = {
   tool: "M14.5 6.5a3.5 3.5 0 0 0 4.4 4.4L20 12l-8 8-3.5-3.5 8-8 1.1-1.1a3.5 3.5 0 0 0-3.1-.9ZM4 20l3-3",
 };
 
-function StepIcon({ name }: { name: string }) {
+export function StepIcon({ name }: { name: string }) {
   const fam = FAMILY[name] ?? "tool";
   return (
     <svg
@@ -99,13 +101,13 @@ function shortName(name: string): string {
 }
 
 /** Etiqueta legible; sin verbo conocido cae al nombre crudo (nunca inventa). */
-function verbOf(name: string): string {
+export function verbOf(name: string): string {
   const short = shortName(name);
   return VERB[name] ?? VERB[short] ?? short;
 }
 
 /** Acorta el objetivo: URLs → host, rutas → últimos 2 segmentos, texto → 60. */
-function shortTarget(target: string): string {
+export function shortTarget(target: string): string {
   const t = target.replace(/\s+/g, " ").trim();
   if (!t) return "";
   if (/^https?:\/\//.test(t)) {

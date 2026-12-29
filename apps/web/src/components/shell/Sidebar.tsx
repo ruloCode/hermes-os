@@ -150,7 +150,7 @@ export function Sidebar({
     <nav
       aria-label="Navegación"
       style={{ width: collapsed ? SIDEBAR_W_COLLAPSED : SIDEBAR_W }}
-      className="flex h-full shrink-0 flex-col transition-[width] duration-200 ease-out"
+      className="shell-nav flex h-full shrink-0 flex-col transition-[width] duration-200 ease-out"
     >
       {/* ── Marca + máquina ─────────────────────────────────────── */}
       <div className={`flex shrink-0 flex-col gap-1 pt-3 ${collapsed ? "items-center px-2" : "px-3"}`}>

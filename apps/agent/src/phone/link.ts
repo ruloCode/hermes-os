@@ -125,6 +125,8 @@ export function createPhoneLink(opts: {
   const now = opts.now ?? (() => new Date());
   const onEvent = opts.onEvent ?? (() => {});
   let active: Active | null = null;
+  /** Adónde va lo que no interrumpe (phone/resumen.ts). null = sale de una vez, como antes. */
+  let aplazar: ((n: NoticeInput) => Promise<void>) | null = null;
   const pending = new Map<string, Pending>();
   const grace = opts.pendingGraceMs ?? PENDING_GRACE_MS;
   const hardCap = opts.hardCapMs ?? PENDING_HARD_CAP_MS;
@@ -422,6 +424,10 @@ export function createPhoneLink(opts: {
     async notify(input: NoticeInput): Promise<PhoneNotice | null> {
       if (!noticeStore) return null;
       try {
+        if (aplazar && !input.directo) {
+          await aplazar(input);
+          return { id: newId(), title: input.title, body: input.body, source: input.source, created_at: now().toISOString(), status: "queued", reason: "va en el próximo resumen" };
+        }
         const notice = await mutateNotices((list) => {
           const r = admitNotice(list, input, { id: newId(), nowIso: now().toISOString(), tz, budget: perDay() });
           return { notices: r.notices, out: r.notice };
@@ -437,6 +443,10 @@ export function createPhoneLink(opts: {
       } catch {
         return null;
       }
+    },
+
+    aplazarCon(fn: ((n: NoticeInput) => Promise<void>) | null): void {
+      aplazar = fn;
     },
 
     /** Suscribirse a las respuestas del compañero. Devuelve cómo desuscribirse. */

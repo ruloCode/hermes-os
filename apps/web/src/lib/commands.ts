@@ -262,6 +262,13 @@ export const COMMANDS: HermesCommand[] = [
     run: (ctx) => ctx.navigate("/gasto"),
   },
   {
+    id: "ver-nube",
+    label: "Nube",
+    slash: "/nube",
+    hint: "Tu servidor en Azure: pedirle un cambio y ver qué está corriendo allá",
+    run: (ctx) => ctx.navigate("/nube"),
+  },
+  {
     id: "ver-oficina",
     label: "Oficina de agentes",
     slash: "/oficina",

@@ -27,6 +27,7 @@ import { AjustesDialog } from "@/components/ajustes/AjustesDialog";
 import { JuntaDialogs } from "@/components/juntas/JuntaDialogs";
 import { useJuntas } from "@/state/JuntasProvider";
 import { Toasts } from "@/components/Toasts";
+import { VersionNueva } from "./VersionNueva";
 import { CommandPalette } from "@/components/CommandPalette";
 import { VoiceClientTools } from "@/components/VoiceClientTools";
 import { ClapToLights } from "@/components/ClapToLights";
@@ -46,6 +47,8 @@ import { GymView } from "@/components/views/GymView";
 import { DojoView } from "@/components/views/DojoView";
 import { EquipoView } from "@/components/views/EquipoView";
 import { GastoView } from "@/components/gasto/GastoView";
+import { EN_NUBE } from "@/lib/nube-api";
+import { NubeView } from "@/components/nube/NubeView";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -82,6 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     "/dojo": "dojo",
     "/equipo": "equipo",
     "/gasto": "gasto",
+    "/nube": "nube",
   };
   const view = WORKSPACE_VIEWS[pathname];
   if (!view) return <>{children}</>;
@@ -105,18 +109,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           sitio. */}
       <VoiceSessionBridge events={events} />
       <VoiceScopeRouter />
+      <VersionNueva />
       {/* 👏👏 = toggle de la tira de luces mientras la llamada está activa. */}
       <ClapToLights />
 
       {/* Canvas fijo a toda la ventana, detrás de la UI (pointer-events:none).
           En una caja del tamaño del orbe, anillos y partículas se recortan. */}
-      <VoiceOrb3D
-        key={theme.resolved}
-        getAnchor={getOrbAnchor}
-        simplified
-        state={orbState}
-        getVolume={getVolume}
-      />
+      {/* Con la barra de agentes el orbe solo existe durante una llamada. */}
+      {(!agentes || (orbState !== "off" && orbState !== "na")) && (
+        <VoiceOrb3D
+          key={theme.resolved}
+          getAnchor={getOrbAnchor}
+          simplified
+          state={orbState}
+          getVolume={getVolume}
+        />
+      )}
 
       {agentes && (
         <div className="fixed inset-x-0 top-0 z-30 flex h-12 items-center gap-2 border-b border-line bg-chrome px-2 min-[900px]:hidden">
@@ -129,25 +137,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Icon name="menu" size={20} />
           </button>
           <span className="flex-1 text-sm font-semibold text-text">Hermes</span>
-          <button
+          {!EN_NUBE && <button
             type="button"
             onClick={() => (ws.showPanel("reuniones"), juntas.empezar())}
             className="flex h-9 cursor-pointer items-center gap-2 rounded-sm border border-line-3 px-3 text-sm text-text"
           >
             <span className="h-2 w-2 rounded-full bg-red" />
             {juntas.enVivo ? "Junta en vivo" : "Empezar junta"}
-          </button>
+          </button>}
         </div>
       )}
       <div className={`relative z-2 flex h-screen ${agentes ? "max-[899px]:h-dvh max-[899px]:pt-12" : ""}`}>
         {agentes ? (
-          <AgentSidebar anchorRef={orbAnchorRef} open={menu} onClose={() => setMenu(false)} onStart={juntas.empezar} />
+          <AgentSidebar anchorRef={orbAnchorRef} open={menu} onClose={() => setMenu(false)} onStart={() => juntas.empezar()} onAdd={() => juntas.agregar()} />
         ) : (
           <Sidebar anchorRef={orbAnchorRef} />
         )}
         {/* El lienzo: una hoja enmarcada sobre el cromo. `px-6` es el margen
             que el ViewHeader de cada vista anula (-mx-6) para ir a sangre. */}
-        <main className={`app-canvas my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden ${agentes ? "max-[899px]:m-0 max-[899px]:rounded-none max-[899px]:border-0" : ""}`}>
+        <main className={`flex min-w-0 flex-1 flex-col overflow-hidden ${agentes ? "border-line bg-bg min-[900px]:border-l" : "app-canvas my-2 mr-2"}`}>
           <div className="flex min-h-0 flex-1 flex-col px-6 pb-5 max-[599px]:px-4">
             <div className={`min-h-0 flex-1 ${view === "orquestador" ? "flex flex-col" : "hidden"}`}>
               <OrquestadorView />
@@ -184,6 +192,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div className={`min-h-0 flex-1 ${view === "gasto" ? "flex flex-col" : "hidden"}`}>
               <GastoView active={view === "gasto"} />
+            </div>
+            <div className={`min-h-0 flex-1 ${view === "nube" ? "flex flex-col" : "hidden"}`}>
+              <NubeView active={view === "nube"} />
             </div>
           </div>
         </main>

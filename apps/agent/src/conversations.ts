@@ -8,7 +8,7 @@
 import { readdir, readFile, writeFile, mkdir, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import type { Adjunto, ChatSummary, FrenteCard } from "@hermes/shared";
+import type { Adjunto, ChatSummary, FrenteCard, PasoProceso } from "@hermes/shared";
 import { REPO_ROOT, env } from "./env.js";
 import { supabase } from "./supabase.js";
 import { embedBatch } from "./embeddings.js";
@@ -21,7 +21,16 @@ export interface StoredMessage {
   /** Tarjeta de la conversación de un frente; `content` lleva el mismo hecho en texto. */
   card?: FrenteCard;
   adjuntos?: Adjunto[];
+  /** De una respuesta: cómo llegó a ella, cuánto tardó y si el dueño la cortó. */
+  proceso?: PasoProceso[];
+  segundos?: number;
+  detenido?: boolean;
+  /** Se habló en el otro Hermes (nube/charlas.ts), y cuándo llegó aquí. */
+  de?: "mac" | "nube";
+  llegado?: string;
 }
+
+export type ExtraRespuesta = Pick<StoredMessage, "adjuntos" | "proceso" | "segundos" | "detenido">;
 
 /**
  * Clave determinística de un mensaje para idempotencia del espejo/backfill en
@@ -71,7 +80,8 @@ export function mirrorMessages(
 }
 
 // `HERMES_DATA_DIR` aparta las conversaciones de un agente de ensayo.
-const DIR = join(process.env.HERMES_DATA_DIR || join(REPO_ROOT, ".data"), "conversations");
+export const DATA_DIR = process.env.HERMES_DATA_DIR || join(REPO_ROOT, ".data");
+const DIR = join(DATA_DIR, "conversations");
 const MAX_STORED = 500;
 
 export function safeName(project: string): string {
@@ -100,10 +110,10 @@ export async function getConversation(project: string): Promise<StoredMessage[]>
 // Serializa TODAS las escrituras para evitar carreras de lectura-modificación.
 let writeChain: Promise<unknown> = Promise.resolve();
 
-async function doAppend(project: string, user: string, assistant: string, sessionId?: string, adjuntos?: Adjunto[]) {
+async function doAppend(project: string, user: string, assistant: string, sessionId?: string, adjuntos?: Adjunto[], extra?: ExtraRespuesta) {
   const now = new Date().toISOString();
   const userMsg: StoredMessage = { role: "user", content: user, ts: now, sessionId, ...(adjuntos?.length ? { adjuntos } : {}) };
-  const assistantMsg: StoredMessage = { role: "assistant", content: assistant, ts: now, sessionId };
+  const assistantMsg: StoredMessage = { role: "assistant", content: assistant, ts: now, sessionId, ...extra };
   await doPush(project, [userMsg, assistantMsg]);
 }
 
@@ -118,6 +128,19 @@ async function doPush(project: string, msgs: StoredMessage[]) {
   await rename(tmp, file); // atómico
   // Espejo a la nube (best-effort): sobrevive a la máquina y lo ven otras Macs.
   mirrorMessages(project, msgs);
+}
+
+/** Junta lo hablado en el otro Hermes, en su lugar por fecha. A diferencia de los demás, falla si no se guardó. */
+export function recibir(project: string, msgs: StoredMessage[]): Promise<void> {
+  const escribir = writeChain.then(async () => {
+    await mkdir(DIR, { recursive: true });
+    const file = fileFor(project);
+    const todos = [...(await getConversation(project)), ...msgs].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)).slice(-MAX_STORED);
+    await writeFile(`${file}.tmp`, JSON.stringify(todos), "utf8");
+    await rename(`${file}.tmp`, file);
+  });
+  writeChain = escribir.catch(() => undefined);
+  return escribir;
 }
 
 /** Un mensaje de Hermes sin pregunta previa (conversación de un frente). */
@@ -135,10 +158,11 @@ export function appendTurn(
   assistant: string,
   sessionId?: string,
   adjuntos?: Adjunto[],
+  extra?: ExtraRespuesta,
 ): Promise<void> {
   // best-effort: nunca romper el chat si falla el disco.
   writeChain = writeChain
-    .then(() => doAppend(project, user, assistant, sessionId, adjuntos))
+    .then(() => doAppend(project, user, assistant, sessionId, adjuntos, extra))
     .catch((err) => console.error("[conversations] no se pudo guardar:", err));
   return writeChain as Promise<void>;
 }

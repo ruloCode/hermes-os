@@ -270,6 +270,33 @@ html[data-theme-transition] *::after {
   box-shadow: var(--shadow-card);
 }
 
+/* ── App de Mac: los botones de la ventana van sobre la barra lateral ── */
+.agentes-aire {
+  height: 12px;
+}
+@media (min-width: 900px) {
+  html[data-desktop] .shell-nav {
+    position: relative;
+  }
+  html[data-desktop] .shell-nav:not(.agentes-nav) {
+    padding-top: 44px;
+  }
+  html[data-desktop] .agentes-aire {
+    height: 48px;
+  }
+  html[data-desktop] .shell-nav::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 auto;
+    height: 52px;
+    -webkit-app-region: drag;
+  }
+  html[data-desktop] .shell-nav button {
+    -webkit-app-region: no-drag;
+  }
+}
+
 /* ── Lienzo: la hoja enmarcada donde vive cada vista ─────────────── */
 .app-canvas {
   background: var(--color-bg);
@@ -523,6 +550,19 @@ html[data-theme-transition] *::after {
     text-underline-offset: 2px;
   }
 
+  /* Minuto citado en el chat de una junta: lleva a esa línea. */
+  .md-minuto {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: var(--color-selected);
+    color: var(--color-accent);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .md-minuto:hover {
+    text-decoration: underline;
+  }
   /* Referencia clickable a un doc del vault (wikilink / *.md). */
   .md-ref {
     appearance: none;
@@ -815,3 +855,34 @@ option {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Imagen creándose: puntos y una luz que pasa por ellos ─────────────── */
+.puntos-creando { background: var(--color-panel-2); }
+.puntos-creando::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, var(--color-accent) 1.6px, transparent 2px) 0 0 / 15px 15px;
+  mask: radial-gradient(circle at 50% 50%, #000 0, rgb(0 0 0 / 0.14) 55%) 0 0 / 200% 200%;
+  animation: luz-creando 5s ease-in-out infinite alternate;
+}
+@keyframes luz-creando {
+  from { mask-position: 100% 90%; }
+  50% { mask-position: 20% 40%; }
+  to { mask-position: 80% 0%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .puntos-creando::before { animation: none; }
+}
+/* Lo transparente de un PNG se ve como en cualquier editor. */
+/* El visor de imágenes es oscuro en los dos temas: la foto manda. */
+.siempre-oscuro {
+  --color-bg: #131417; --color-panel: #18191d; --color-panel-2: #232428;
+  --color-line: rgb(255 255 255 / 0.07); --color-line-2: rgb(255 255 255 / 0.13); --color-line-3: rgb(255 255 255 / 0.34);
+  --color-hover: rgb(255 255 255 / 0.05); --color-selected: rgb(255 255 255 / 0.09);
+  --color-accent: #7c7ff5; --color-accent-hot: #a5a7fa; --color-accent-solid: #5b5bd6; --color-amber: #e3ad55; --color-red: #ee7b7b;
+  --color-text: #eceef1; --color-text-dim: #a3a7b0; --color-text-faint: #8a8e97;
+  --shadow-pop: 0 16px 48px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.06);
+  color-scheme: dark;
+}
+.cuadros-transparente { background: repeating-conic-gradient(#d4d4d8 0 25%, #fafafa 0 50%) 0 0 / 20px 20px; }

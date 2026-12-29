@@ -7,6 +7,7 @@
 // final. Callarse NO termina el dictado: Chrome corta su reconocedor en cada
 // silencio y aquí se vuelve a abrir. Nada se envía solo.
 
+import { desktopApp } from "@/lib/desktop";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Correccion } from "@hermes/shared";
 import { finishDictado, editVocabulario } from "@/lib/frentes-api";
@@ -34,7 +35,8 @@ interface Recognition {
 }
 
 function speechCtor(): (new () => Recognition) | null {
-  if (typeof window === "undefined") return null;
+  // En la app de Mac el reconocedor de Chrome existe pero no funciona (es un servicio de Google).
+  if (typeof window === "undefined" || desktopApp()) return null;
   const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }

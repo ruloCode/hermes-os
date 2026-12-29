@@ -3,9 +3,9 @@
 // La conversación con un agente: lo hablado, las juntas que llegaron y lo que
 // necesita una decisión, en orden. La ficha y las specs ocupan este mismo lugar.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Adjunto, FrenteCard, FrenteMessage, FrenteResumen, FrenteSpec } from "@hermes/shared";
-import { AgentSteps } from "@/components/AgentSteps";
+import { Copiar } from "@/components/Copiar";
 import { Markdown } from "@/components/Markdown";
 import { EnProceso } from "@/components/juntas/JuntasView";
 import { dia, hace, hora, plural } from "@/lib/fechas";
@@ -13,12 +13,13 @@ import { deshacerNota, sacarSpecs } from "@/lib/frentes-api";
 import { useFrentes } from "@/state/FrentesProvider";
 import { useJuntas } from "@/state/JuntasProvider";
 import { useWorkspace } from "@/state/WorkspaceContext";
-import { Enviados } from "./Adjuntos";
+import { Creadas, Creando, Enviados } from "./Adjuntos";
 import { AgentAvatar } from "./AgentAvatar";
 import { Compositor } from "./Compositor";
 import { FichaView } from "./FichaView";
 import { Icon } from "./Icon";
 import { Permisos } from "./Permisos";
+import { Proceso } from "./Proceso";
 import { ESTADO, SpecsView } from "./SpecsView";
 
 export function FrenteView() {
@@ -133,22 +134,36 @@ function Hilo({ activo }: { activo: FrenteResumen }) {
   const f = useFrentes();
   const box = useRef<HTMLDivElement>(null);
   const abajo = useRef(true);
+  const antes = useRef(0);
   const { messages, turno } = f;
   const project = activo.proyectos[0]?.slug;
 
   // Sigue el final solo si ya estabas ahí: leer arriba no te devuelve de un salto.
-  useEffect(() => {
+  const [lejos, setLejos] = useState(false);
+  const alFinal = () => {
     const el = box.current;
-    if (el && (abajo.current || turno?.respuesta === "")) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    abajo.current = true;
+    el.scrollTop = el.scrollHeight;
+  };
+  useEffect(() => {
+    if (abajo.current) alFinal();
   }, [messages, turno]);
-  // El compositor crece al dictar: el final de la conversación sigue a la vista.
+  // Lo que acabas de enviar siempre se ve.
+  const turnoId = turno?.id;
+  useEffect(() => {
+    if (turnoId) alFinal();
+  }, [turnoId]);
+  // Una imagen termina de cargar o el compositor crece al dictar: el final de la conversación sigue a la vista.
   useEffect(() => {
     const el = box.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
       if (abajo.current) el.scrollTop = el.scrollHeight;
+      setLejos(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
     });
     ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
   }, []);
 
@@ -163,11 +178,16 @@ function Hilo({ activo }: { activo: FrenteResumen }) {
   }, [messages]);
 
   return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
     <div
       ref={box}
       onScroll={(e) => {
         const el = e.currentTarget;
-        abajo.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        // Solo subir suelta el final: si el contenido creció entre medio, sigue pegado.
+        if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) abajo.current = true;
+        else if (el.scrollTop < antes.current) abajo.current = false;
+        antes.current = el.scrollTop;
+        setLejos(el.scrollHeight - el.scrollTop - el.clientHeight > 240);
       }}
       className="-mx-6 min-h-0 flex-1 overflow-y-auto px-6 max-[599px]:-mx-4 max-[599px]:px-4"
     >
@@ -189,20 +209,18 @@ function Hilo({ activo }: { activo: FrenteResumen }) {
         ))}
         {turno && (
           <>
-            <Mio text={turno.pregunta} adjuntos={turno.adjuntos} frente={activo.id} />
+            <Mio text={turno.texto} adjuntos={turno.adjuntos} frente={activo.id} />
             <div className="flex flex-col gap-3">
-              {turno.pasos.length > 0 && <AgentSteps steps={turno.pasos} busy={!turno.terminado && !turno.respuesta} />}
-              {turno.respuesta ? (
-                <Suyo text={turno.respuesta} project={project} />
-              ) : (
-                !turno.terminado && turno.pasos.length === 0 && <p className="pulse-dot text-sm text-text-dim">Pensando…</p>
-              )}
-              <Permisos frente={activo.id} activo={!turno.terminado} />
+              <Proceso key={turno.id} pasos={turno.proceso} vivo={!turno.error} respondio={!!turno.respuesta} desde={turno.ts} project={project} />
+              {turno.imagenes.length > 0 && <Creadas frente={activo.id} lista={turno.imagenes} />}
+              {turno.creando && <Creando que={turno.creando} />}
+              {turno.respuesta && <Suyo text={turno.respuesta} project={project} />}
+              <Permisos frente={activo.id} activo={!turno.error} />
               {turno.error && (
                 <p role="alert" className="flex flex-wrap items-center gap-3 text-sm text-text">
                   <span aria-hidden className="h-2 w-2 rounded-full bg-red" />
                   No llegó la respuesta. {turno.error}
-                  <button type="button" onClick={() => f.send(turno.pregunta, undefined, turno.adjuntos)} className="h-9 cursor-pointer rounded-sm border border-line px-3 font-medium hover:bg-hover">
+                  <button type="button" onClick={f.reintentar} className="h-9 cursor-pointer rounded-sm border border-line px-3 font-medium hover:bg-hover">
                     Volver a intentar
                   </button>
                 </p>
@@ -211,6 +229,19 @@ function Hilo({ activo }: { activo: FrenteResumen }) {
           </>
         )}
       </div>
+    </div>
+      {lejos && (
+        <button
+          type="button"
+          onClick={alFinal}
+          aria-label="Ir al final"
+          title="Ir al final"
+          className="absolute bottom-3 left-1/2 grid h-10 w-10 -translate-x-1/2 cursor-pointer place-items-center rounded-full border border-line-2 bg-panel text-text shadow-md transition-colors hover:bg-panel-2"
+        >
+          <Icon name="alfinal" size={18} />
+          {turno && !turno.error && <span aria-hidden className="pulse-dot absolute top-0 right-0 h-2.5 w-2.5 rounded-full bg-accent-solid" />}
+        </button>
+      )}
     </div>
   );
 }
@@ -242,11 +273,56 @@ const Suyo = ({ text, project }: { text: string; project?: string }) => (
   </div>
 );
 
-function Mensaje({ m, project, frente }: { m: FrenteMessage; project?: string; frente: string }) {
-  if (m.role === "user") return <Mio text={m.content} adjuntos={m.adjuntos} frente={frente} />;
+/** Los guardados no cambian: sin memo, cada letra que llega volvería a dibujar toda la conversación. */
+const Mensaje = memo(function Mensaje({ m, project, frente }: { m: FrenteMessage; project?: string; frente: string }) {
+  if (m.role === "user") {
+    return (
+      <div className="group flex flex-col">
+        <Mio text={m.content} adjuntos={m.adjuntos} frente={frente} />
+        <Acciones m={m} mio frente={frente} />
+      </div>
+    );
+  }
   if (m.card?.kind === "junta") return <Junta c={m.card} />;
   if (m.card?.kind === "specs") return <Specs text={m.content} c={m.card} project={project} />;
-  return <Suyo text={m.content} project={project} />;
+  return (
+    <div className="group flex flex-col">
+      <div className="flex flex-col gap-3">
+        {!!m.proceso?.length && <Proceso pasos={m.proceso} segundos={m.segundos} project={project} />}
+        {!!m.adjuntos?.length && <Creadas frente={frente} lista={m.adjuntos} />}
+        {m.content && <Suyo text={m.content} project={project} />}
+        {m.detenido && <p className="text-sm text-text-dim">Detuviste esta respuesta.</p>}
+      </div>
+      <Acciones m={m} frente={frente} />
+    </div>
+  );
+});
+
+/** Copiar, corregir y la hora. Con mouse aparecen al pasar; en pantalla táctil están siempre. */
+function Acciones({ m, mio = false, frente }: { m: FrenteMessage; mio?: boolean; frente: string }) {
+  const f = useFrentes();
+  if (!m.content) return null;
+  return (
+    <div className={`-mb-3 flex h-9 items-center gap-0.5 text-text-dim transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0 ${mio ? "justify-end" : "-ml-2"}`}>
+      {mio && <span className="mr-1 text-xs">{hora(m.ts)}</span>}
+      <Copiar texto={m.content} etiqueta="Copiar" />
+      {mio && (
+        <button
+          type="button"
+          onClick={() => {
+            f.setBorrador(frente, m.content);
+            document.querySelector<HTMLTextAreaElement>("textarea[data-compositor]")?.focus();
+          }}
+          aria-label="Corregir y volver a enviar"
+          title="Corregir y volver a enviar"
+          className="grid h-8 w-8 cursor-pointer place-items-center rounded-sm transition-colors hover:bg-hover hover:text-text"
+        >
+          <Icon name="lapiz" size={16} />
+        </button>
+      )}
+      {!mio && <span className="ml-1 text-xs">{hora(m.ts)}</span>}
+    </div>
+  );
 }
 
 function Junta({ c }: { c: Extract<FrenteCard, { kind: "junta" }> }) {

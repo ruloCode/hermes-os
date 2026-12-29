@@ -18,6 +18,7 @@ import {
 } from "react";
 import { useConversationStatus } from "@elevenlabs/react";
 import {
+  applyJuntaChat,
   CLASS_COACH_MODE,
   CLASS_PROJECT_SLUG,
   audioHealth,
@@ -33,6 +34,7 @@ import {
   type SourceEnergy,
 } from "@hermes/shared";
 import type {
+  JuntaChatMessage,
   LiveAudioMode,
   LiveHelpIntent,
   LiveCoachMetrics,
@@ -60,6 +62,7 @@ import {
   type MicIssue,
   type SourceLevels,
 } from "@/hooks/useLiveMeetingAudio";
+import { askLiveChat, stopLiveChat } from "@/lib/junta-chat";
 import { readAutoHelp, useAutoHelp } from "@/lib/auto-help";
 
 /**
@@ -136,6 +139,8 @@ export interface LiveMeetingValue {
   callSource: CallAudioSource | null;
   /** Remoto: por qué no entra el audio de la llamada (permiso, picker sin audio…). */
   systemAudioError: string | null;
+  /** Chat contigo sobre esta junta. null = este agente o este modo no lo tiene. */
+  chat: JuntaChatMessage[] | null;
   /** Métricas del coach (ratio de habla, WPM, muletillas) — del server cada 5s. */
   coachMetrics: LiveCoachMetrics | null;
   sttState: LiveSttState;
@@ -194,6 +199,9 @@ export interface LiveMeetingValue {
   dismissSuggestion(id: string): void;
   /** En clase, `intent` elige la ayuda (andamio por defecto). */
   suggestNow(intent?: LiveHelpIntent): void;
+  /** Le pregunta a la junta. Devuelve el motivo si no se pudo; null si salió. */
+  askChat(text: string, quote?: string): Promise<string | null>;
+  stopChat(): void;
   /** MeetingsPanel ya navegó al detalle: limpia todo y vuelve a idle. */
   consumeResult(): void;
   /** Desde phase error: limpia todo y vuelve a idle. */
@@ -320,6 +328,7 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const [suggesting, setSuggesting] = useState(false);
   const [streaming, setStreaming] = useState<StreamingSuggestion[]>([]);
+  const [chat, setChat] = useState<JuntaChatMessage[] | null>(null);
   const [mic, setMic] = useState<MicInfo | null>(null);
   const [micIssue, setMicIssue] = useState<"muted" | "ended" | null>(null);
   const [micHealthWarning, setMicHealthWarning] = useState<MicHealthReason | null>(null);
@@ -422,6 +431,7 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
     // El replay no retoma un stream a medias: la tarjeta streaming se limpia
     // (si la sugerencia terminó, viene completa en snap.suggestions).
     setStreaming([]);
+    setChat(snap.chat ?? null);
     setFastCopilot(Boolean(snap.fastCopilot));
     setSelfSpeaker(snap.selfSpeaker ?? null);
     setMode(snap.mode ?? "presencial");
@@ -593,6 +603,10 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
       case "error":
         if (ev.fatal) failFatal(ev.message);
         else setError(ev.message);
+        break;
+      case "chat_message":
+      case "chat_delta":
+        setChat((prev) => applyJuntaChat(prev ?? [], ev));
         break;
       case "ping":
         // Solo alimenta el watchdog (se rearma con CUALQUIER mensaje).
@@ -800,6 +814,7 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
     setDismissed(new Set());
     setSuggesting(false);
     setStreaming([]);
+    setChat(null);
     setMic(null);
     setMicIssue(null);
     setMicHealthWarning(null);
@@ -1024,6 +1039,14 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
     });
   }
 
+  async function askChat(text: string, quote?: string): Promise<string | null> {
+    const id = liveIdRef.current;
+    return id ? askLiveChat(id, text, quote) : "La junta ya no está en vivo.";
+  }
+  function stopChat(): void {
+    if (liveIdRef.current) void stopLiveChat(liveIdRef.current);
+  }
+
   // ── Ciclo de vida del provider ────────────────────────────────────────
   useEffect(() => {
     aliveRef.current = true;
@@ -1238,6 +1261,9 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
       callSource,
       systemAudioError,
       coachMetrics,
+      chat,
+      askChat,
+      stopChat,
       sttState,
       wsConnected,
       error,
@@ -1295,6 +1321,7 @@ export function LiveMeetingProvider({ children }: { children: ReactNode }) {
       callSource,
       systemAudioError,
       coachMetrics,
+      chat,
       sttState,
       wsConnected,
       error,

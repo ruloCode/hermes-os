@@ -5,6 +5,7 @@
 // idiomas del STT antes de iniciar. El título sigue viviendo en el input
 // compartido de arriba. Lo elegido se recuerda en este navegador.
 
+import { desktopApp } from "@/lib/desktop";
 import { useEffect, useState } from "react";
 import { TEAM_COACH_MODE } from "@hermes/shared";
 import type { CallAudioSource } from "@/hooks/useLiveMeetingAudio";
@@ -47,6 +48,16 @@ const AUDIO: { id: AudioId; label: string; hint: string }[] = [
     id: "app",
     label: "App de Teams",
     hint: "mic + audio de la Mac (Teams, Zoom, Slack…). Usa audífonos: por bocinas el mic vuelve a captar a los demás",
+  },
+];
+
+/** En la app de Mac se oye cualquier llamada sin elegir pestaña: sobra una opción. */
+const AUDIO_APP: typeof AUDIO = [
+  AUDIO[0],
+  {
+    id: "app",
+    label: "Llamada",
+    hint: "mic + lo que suena en esta Mac (Meet, Teams, Zoom…). Usa audífonos: por bocinas el mic vuelve a captar a los demás",
   },
 ];
 
@@ -95,7 +106,13 @@ export function LiveSetupCard({
 }) {
   const [prefs, setPrefs] = useState<Prefs>(DEFAULTS);
   // localStorage solo en el cliente: se lee al montar (sin desfase de hidratación).
-  useEffect(() => setPrefs(readPrefs()), []);
+  const [sources, setSources] = useState(AUDIO);
+  useEffect(() => {
+    const saved = readPrefs();
+    const inApp = !!desktopApp();
+    if (inApp) setSources(AUDIO_APP);
+    setPrefs(inApp && saved.audio === "tab" ? { ...saved, audio: "app" } : saved);
+  }, []);
   const update = (patch: Partial<Prefs>) =>
     setPrefs((cur) => {
       const next = { ...cur, ...patch };
@@ -109,7 +126,7 @@ export function LiveSetupCard({
 
   const lang = LANGS.find((l) => l.id === prefs.lang) ?? LANGS[0];
   const kind = KINDS.find((k) => k.id === prefs.kind) ?? KINDS[0];
-  const audio = AUDIO.find((a) => a.id === prefs.audio) ?? AUDIO[0];
+  const audio = sources.find((a) => a.id === prefs.audio) ?? sources[0];
 
   return (
     <div className="space-y-3">
@@ -133,7 +150,7 @@ export function LiveSetupCard({
             size="sm"
             value={audio.id}
             onChange={(v) => update({ audio: v })}
-            options={AUDIO.map((a) => ({ value: a.id, label: a.label, title: a.hint }))}
+            options={sources.map((a) => ({ value: a.id, label: a.label, title: a.hint }))}
           />
         </Field>
         <MicPreferencePicker />

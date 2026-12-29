@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AppCatalogo } from "./catalogo.js";
 import { escribe, type Apps } from "./apps.js";
+import { decisiones, motivo } from "./decisiones.js";
 import { pedirPermiso, type Respuesta } from "./permisos.js";
 
 const texto = (t: string, isError = true): CallToolResult => ({ content: [{ type: "text", text: t }], ...(isError ? { isError } : {}) });
@@ -29,6 +30,7 @@ export async function usarApp(
     const r = await preguntar({ frente, app: a.nombre, herramienta: t.title ?? t.annotations?.title ?? t.name, descripcion: (t.description ?? "").split("\n")[0].slice(0, 200), args });
     if (r === "no") return texto("El dueño dijo que no. No se hizo nada: no lo intentes por otra vía.");
     if (r === "nadie") return texto("El dueño no respondió a tiempo. No se hizo nada: dile qué quedó pendiente.");
+    if (r === "guardada") return texto("El dueño no contestó todavía. La petición exacta quedó guardada y la puede permitir después: si lo hace, Hermes la ejecuta sola. No la repitas; di que quedó esperando su decisión y termina.");
     // Pudo quitarle la app mientras esperaba.
     if (!puede()) return texto(`Este agente ya no puede usar ${a.nombre}.`);
   }
@@ -43,7 +45,13 @@ export function puenteDeApp(apps: Apps, a: AppCatalogo, frente: string, conQuien
   const instance = new McpServer({ name: a.id, version: "1.0.0" }, { capabilities: { tools: {} } });
   instance.server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: apps.herramientas(a.id) }));
   instance.server.setRequestHandler(CallToolRequestSchema, async (req, extra) =>
-    usarApp(apps, a, frente, req.params.name, req.params.arguments ?? {}, conQuienPreguntar ? (d) => pedirPermiso(d, { signal: extra.signal }) : null, extra.signal),
+    usarApp(apps, a, frente, req.params.name, req.params.arguments ?? {}, conQuienPreguntar
+      ? (d) =>
+          pedirPermiso(d, {
+            signal: extra.signal,
+            alVencer: () => void decisiones.agregar({ frente, appId: a.id, app: a.nombre, herramienta: req.params.name, titulo: d.herramienta, descripcion: d.descripcion, args: d.args, porque: motivo.de(frente) }),
+          })
+      : null, extra.signal),
   );
   return { type: "sdk" as const, name: a.id, instance };
 }

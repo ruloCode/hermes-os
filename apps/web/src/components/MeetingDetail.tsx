@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { Meeting, MeetingActionable, Task } from "@hermes/shared";
+import { QUICK_DONE, type Meeting, type MeetingActionable, type Task } from "@hermes/shared";
 import {
   downloadMeeting,
   getMeeting,
@@ -14,7 +14,13 @@ import { MeetingOutcomesView } from "@/components/meetings/MeetingOutcomes";
 import { PanelState } from "@/components/ui/PanelState";
 import { ViewHeader } from "@/components/ui/ViewHeader";
 import { Button } from "@/components/ui/Button";
+import { JuntaChat } from "@/components/juntas/JuntaChat";
+import { useActaChat } from "@/lib/junta-chat";
+import { Copiar } from "./Copiar";
 import { Markdown } from "./Markdown";
+
+/** Si el panel del chat quedó abierto o cerrado la última vez. */
+const CHAT_KEY = "hermes_acta_chat";
 
 /**
  * Detalle de una reunión: resumen + accionables para TRIAR Linear-first
@@ -43,6 +49,30 @@ export function MeetingDetail({
   const [bulkBusy, setBulkBusy] = useState(false);
   const [downloading, setDownloading] = useState<"txt" | "md" | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const chat = useActaChat(project, id);
+  const [chatAbierto, setChatAbierto] = useState(false);
+  const [foco, setFoco] = useState(0);
+  // Con sitio, el chat está a la vista desde el principio; en chico taparía el acta.
+  useEffect(() => {
+    if (window.matchMedia("(min-width: 1280px)").matches) setChatAbierto(localStorage.getItem(CHAT_KEY) !== "no");
+  }, []);
+  const abrirChat = useCallback((si: boolean) => {
+    setChatAbierto(si);
+    if (si) setFoco((n) => n + 1);
+    localStorage.setItem(CHAT_KEY, si ? "si" : "no");
+  }, []);
+  const conChat = chat.mensajes !== null;
+  useEffect(() => {
+    if (!conChat) return;
+    const tecla = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "j") return;
+      e.preventDefault();
+      abrirChat(true);
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [conChat, abrirChat]);
 
   const load = useCallback(async () => {
     const m = await getMeeting(project, id);
@@ -143,6 +173,11 @@ export function MeetingDetail({
         actions={
           meeting ? (
             <>
+              {conChat && (
+                <Button onClick={() => abrirChat(!chatAbierto)} aria-expanded={chatAbierto} title="Pregúntale a esta junta (⌘J)">
+                  {chatAbierto ? "Ocultar el chat" : "Preguntar"}
+                </Button>
+              )}
               {downloadError && <span className="text-xs text-text-dim">{downloadError}</span>}
               <Button
                 onClick={() => void download("md")}
@@ -162,7 +197,8 @@ export function MeetingDetail({
       {!loading && !meeting && <PanelState kind="error" title="No se pudo cargar la reunión" />}
 
       {meeting && (
-        <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+        <div className="flex min-h-0 flex-1 gap-5">
+        <div className={`min-h-0 min-w-0 flex-1 overflow-y-auto pb-6 ${conChat && chatAbierto ? "max-lg:hidden" : ""}`}>
           <div className="mx-auto w-full max-w-[820px] space-y-8">
             {/* Metadatos: datos, no decoración (sin glifos de reloj ni flechas). */}
             <dl className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
@@ -375,6 +411,7 @@ export function MeetingDetail({
                   >
                     {downloading === "txt" ? "Bajando…" : ".txt"}
                   </Button>
+                  {meeting.transcript && <Copiar texto={meeting.transcript.replace(/\*\*/g, "")} etiqueta="Copiar la transcripción" />}
                 </span>
               }
             >
@@ -391,6 +428,24 @@ export function MeetingDetail({
               )}
             </Section>
           </div>
+        </div>
+        {conChat && chatAbierto && (
+          <aside aria-label="Preguntarle a la junta" className="flex min-h-0 flex-col gap-2 border-line pb-3 max-lg:w-full lg:w-[380px] lg:shrink-0 lg:border-l lg:pl-4">
+            <div className="flex min-h-7 shrink-0 items-center justify-between gap-2 text-xs">
+              <h3 className="font-medium text-text-dim">Preguntar</h3>
+              <span className="text-text-faint">No sale en el acta</span>
+            </div>
+            <JuntaChat
+              mensajes={chat.mensajes ?? []}
+              onPreguntar={chat.preguntar}
+              onDetener={chat.detener}
+              rapidas={QUICK_DONE}
+              vacio="Pregunta sobre lo que se dijo en esta junta o pide un texto a partir de ella. Lo que preguntaste en vivo también queda aquí."
+              foco={foco}
+              bloqueado={chat.ocupado ? "Contestando…" : null}
+            />
+          </aside>
+        )}
         </div>
       )}
     </div>

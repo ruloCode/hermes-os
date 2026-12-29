@@ -2,15 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CHART_OTHER, CHART_SLOTS, chartVar } from "@/components/ui/tones";
+import { segmentAt } from "@hermes/shared";
+import { CopiarJunta } from "@/components/juntas/CopiarJunta";
+import { useJuntaUi } from "@/components/juntas/junta-ui";
 import { fmtLiveClock, liveSpeakerName, useLiveMeeting } from "@/state/LiveMeetingProvider";
 
 // Mismo campo de texto que el resto del design system.
 const FIELD =
   "rounded-xs border border-line bg-panel outline-none transition-colors focus:border-line-2";
 
-/** Segmentos renderizados a la vez; "cargar más" suma otra tanda (sin lib de
- *  virtualización: filas de texto plano a 300 nodos son baratas). */
-const RENDER_CAP = 300;
+/** Segmentos renderizados a la vez: una junta de dos horas entra entera, sin botón
+ *  (filas de texto plano, sin lib de virtualización). */
+const RENDER_CAP = 2000;
 
 /** Color estable por label del provider — paleta categórica real de charts. */
 function speakerColor(label: string, order: string[]): string {
@@ -24,8 +27,10 @@ function speakerColor(label: string, order: string[]): string {
  * (+ botón "↓ N nuevos" para re-engancharse), parciales en dim italic, chip
  * de hablante clickeable → rename inline optimista.
  */
-export function LiveTranscript() {
+export function LiveTranscript({ salto }: { salto?: { ms: number; n: number } | null } = {}) {
   const live = useLiveMeeting();
+  const ui = useJuntaUi();
+  const [marcada, setMarcada] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [paused, setPaused] = useState(false);
@@ -69,6 +74,32 @@ export function LiveTranscript() {
     }
   }, [rows]);
 
+  // Desde una respuesta del chat: la línea al centro y marcada un momento.
+  useEffect(() => {
+    const seg = salto && segmentAt(rows, salto.ms);
+    if (!seg) return;
+    const fila = rows.findIndex((r) => r.id === seg.id);
+    stickRef.current = false;
+    setPaused(true);
+    setPausedAt(rows.length);
+    setVisibleCount((n) => Math.max(n, rows.length - fila + 20));
+    setMarcada(seg.id);
+    const cuadro = requestAnimationFrame(() => {
+      const box = boxRef.current;
+      const el = box?.querySelector<HTMLElement>(`[data-seg="${CSS.escape(seg.id)}"]`);
+      if (!box || !el) return;
+      const dentro = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      box.scrollTo({ top: dentro - (box.clientHeight - el.clientHeight) / 2 });
+    });
+    const t = setTimeout(() => setMarcada(null), 2_500);
+    return () => {
+      cancelAnimationFrame(cuadro);
+      clearTimeout(t);
+    };
+    // Solo al pedirlo: que llegue una línea nueva no vuelve a saltar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salto]);
+
   const resume = () => {
     stickRef.current = true;
     setPaused(false);
@@ -88,7 +119,12 @@ export function LiveTranscript() {
   const newCount = Math.max(0, rows.length - pausedAt);
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="mb-1 flex min-h-7 shrink-0 items-center justify-between gap-2 px-1">
+        <h3 className="text-xs font-medium text-text-dim">Transcripción</h3>
+        <CopiarJunta />
+      </div>
+      <div className="relative min-h-0 flex-1">
       <div
         ref={boxRef}
         onScroll={onScroll}
@@ -119,7 +155,11 @@ export function LiveTranscript() {
               const color = speakerColor(s.speaker, live.speakerOrder);
               const isEditing = editing?.segId === s.id;
               return (
-                <div key={s.id} className="flex min-w-0 items-start gap-3 rounded-sm px-1 py-1.5">
+                <div
+                  key={s.id}
+                  data-seg={s.id}
+                  className={`group flex min-w-0 items-start gap-3 rounded-sm px-1 py-1.5 transition-colors max-sm:flex-wrap max-sm:gap-y-0.5 duration-300 ${marcada === s.id ? "bg-selected" : ""}`}
+                >
                   {isEditing ? (
                     <span className="flex shrink-0 items-center gap-1">
                       <input
@@ -167,7 +207,7 @@ export function LiveTranscript() {
                       // El color del hablante viene de chartVar (paleta
                       // categórica, como una serie de un gráfico) y va SOLO en
                       // el punto: el nombre queda en gris legible.
-                      className="flex w-[112px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xs pt-px text-left text-xs font-medium text-text-dim transition-colors hover:text-text"
+                      className="flex w-[112px] shrink-0 cursor-pointer max-sm:mr-auto items-center gap-1.5 rounded-xs pt-px text-left text-xs font-medium text-text-dim transition-colors hover:text-text"
                     >
                       <span
                         aria-hidden
@@ -181,12 +221,24 @@ export function LiveTranscript() {
                     </button>
                   )}
                   <p
-                    className={`min-w-0 flex-1 text-sm leading-relaxed ${
+                    className={`min-w-0 flex-1 text-sm leading-relaxed max-sm:order-last max-sm:basis-full ${
                       s.final ? "text-text" : "text-text-dim italic"
                     }`}
                   >
                     {s.text}
                   </p>
+                  {ui && s.final && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        ui.citar(`[${fmtLiveClock(s.startMs)}] ${liveSpeakerName(s.speaker, live.speakerNames, live.speakerOrder)}: ${s.text.trim()}`)
+                      }
+                      title="Preguntar sobre esto"
+                      className="h-5 shrink-0 cursor-pointer rounded-xs px-1 text-2xs text-text-dim opacity-0 transition-opacity group-hover:opacity-100 hover:bg-hover hover:text-text focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                    >
+                      Preguntar
+                    </button>
+                  )}
                   <span className="shrink-0 pt-0.5 font-mono text-2xs text-text-faint tabular-nums">
                     {fmtLiveClock(s.startMs)}
                   </span>
@@ -209,6 +261,7 @@ export function LiveTranscript() {
           {newCount} nuevos
         </button>
       )}
+      </div>
     </div>
   );
 }

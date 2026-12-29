@@ -1,10 +1,13 @@
 /** Rutas de los frentes: barra, conversación, ficha, specs, dictado y juntas. */
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { Readable } from "node:stream";
 import type { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { frenteOfProject, nombreDeModelo, type Frente, type FrenteFicha, type FrenteResumen } from "@hermes/shared";
 import { readProjects } from "../vault/projects.js";
 import { chatModelChoices, modelIdFor } from "../agent/models.js";
-import { ADJUNTO_MAX, AdjuntoInvalido, abrirAdjunto, guardarAdjunto, quitarAdjunto } from "./adjuntos.js";
+import { ADJUNTO_MAX, AdjuntoInvalido, guardarAdjunto, quitarAdjunto, rutaAdjunto, tramo } from "./adjuntos.js";
 import { frenteMessages, lastOf, recentMeetings } from "./conversation.js";
 import { finishDictation } from "./dictation.js";
 import { aprobar, descartar, pedirCambio, subir } from "./decidir.js";
@@ -135,17 +138,25 @@ export function mountFrentesRoutes(app: Hono): void {
 
   app.get("/frentes/:id/adjuntos/:aid", async (c) => {
     const f = getFrente(c.req.param("id"));
-    const a = f && (await abrirAdjunto(f.id, c.req.param("aid")).catch(() => null));
-    if (!a) return c.json({ error: "Ese archivo no existe" }, 404);
-    return new Response(new Uint8Array(a.bytes), {
-      headers: {
-        // El tipo lo decidió Hermes al subirlo: un HTML o SVG sale como texto, nunca se ejecuta.
-        "Content-Type": a.adjunto.mime === "text/plain" ? "text/plain; charset=utf-8" : a.adjunto.mime,
-        "X-Content-Type-Options": "nosniff",
-        "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(a.adjunto.nombre)}`,
-        "Cache-Control": "private, max-age=31536000, immutable",
-      },
-    });
+    const a = f && (await rutaAdjunto(f.id, c.req.param("aid")));
+    const total = a && (await stat(a.ruta).catch(() => null))?.size;
+    if (!a || total === null || total === undefined) return c.json({ error: "Ese archivo no existe" }, 404);
+    const headers: Record<string, string> = {
+      // El tipo lo decidió Hermes al subirlo: un HTML o SVG sale como texto, nunca se ejecuta.
+      "Content-Type": a.adjunto.mime === "text/plain" ? "text/plain; charset=utf-8" : a.adjunto.mime,
+      "X-Content-Type-Options": "nosniff",
+      "Content-Disposition": `${c.req.query("descargar") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(a.adjunto.nombre)}`,
+      "Cache-Control": "private, max-age=31536000, immutable",
+      "Accept-Ranges": "bytes",
+    };
+    // Por partes: sin esto un video no se puede adelantar y se bajaría entero.
+    const rango = c.req.header("Range");
+    const t = rango ? tramo(rango, total) : { desde: 0, hasta: total - 1 };
+    if (!t) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${total}` } });
+    if (rango) headers["Content-Range"] = `bytes ${t.desde}-${t.hasta}/${total}`;
+    headers["Content-Length"] = String(t.hasta - t.desde + 1);
+    const cuerpo = Readable.toWeb(createReadStream(a.ruta, { start: t.desde, end: t.hasta })) as ReadableStream<Uint8Array>;
+    return new Response(cuerpo, { status: rango ? 206 : 200, headers });
   });
 
   app.delete("/frentes/:id/adjuntos/:aid", async (c) => {

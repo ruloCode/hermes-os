@@ -19,6 +19,8 @@ export interface TurnScope {
   writable: string[];
   /** Slugs de sus proyectos. */
   projects: string[];
+  /** Todo lo que hay en esta máquina es suyo (la nube solo tiene notas personales): puede buscar en todas las notas. */
+  todo?: boolean;
   /** Su servidor, si tiene (frentes/servidor.ts). */
   servidor?: { frente: string; config: FrenteServidor };
 }
@@ -41,7 +43,7 @@ function real(p: string): string {
   }
 }
 
-const inside = (path: string, roots: string[]) =>
+export const inside = (path: string, roots: string[]) =>
   roots.some((root) => {
     const rel = relative(real(root), real(path));
     return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
@@ -75,6 +77,7 @@ export function scopeDenial(scope: TurnScope, cwd: string, tool: string, input: 
     const escapes = cmd.split(/\s+/).some((w) => w.replace(/^["']/, "").startsWith("../") || (w.startsWith("/") && !inside(w, scope.roots)));
     return !escapes && inside(abs(target), scope.roots) ? null : outside;
   }
+  if (scope.todo) return null;
   if (GLOBAL_TOOLS.has(tool)) return "Esa búsqueda recorre todos los proyectos. Usa search_knowledge o search_meetings con `project`.";
   if (PROJECT_TOOLS.has(tool)) {
     const project = String(input.project ?? "").toLowerCase();

@@ -8,6 +8,9 @@ import { embedChain, type EngineNotice, type EngineStatus } from "./embedder.js"
 import { readProposals, type DreamRun } from "./dream.js";
 import { getIndex, lastSearchInfo, type LastSearch } from "./service.js";
 import type { SourceCount } from "./store.js";
+import { env } from "../env.js";
+import { ultimaVersion } from "./historial.js";
+import { estadoCopia, type EstadoCopia } from "./copia.js";
 
 export interface MemoriaStatus {
   ok: true;
@@ -36,6 +39,9 @@ export interface MemoriaStatus {
   engines: EngineStatus[];
   notices: EngineNotice[];
   lastSearch: LastSearch | null;
+  /** Última versión guardada de las notas; null = sin historial todavía. */
+  notas: { ultimaVersion: string | null };
+  copia: EstadoCopia;
   proposals: { pending: number };
   lastDream: string | null;
   lastDreamRun: DreamRun | null;
@@ -86,6 +92,8 @@ export async function memoriaStatus(): Promise<MemoriaStatus> {
     engines,
     notices: chain.notices.slice(-10),
     lastSearch: lastSearchInfo(),
+    notas: { ultimaVersion: env.VAULT_PATH ? await ultimaVersion(env.VAULT_PATH) : null },
+    copia: await estadoCopia(),
     proposals: { pending: proposals.filter((p) => p.status === "pending").length },
     lastDream: idx.state.lastDream,
     lastDreamRun,

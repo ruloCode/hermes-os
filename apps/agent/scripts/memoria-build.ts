@@ -10,7 +10,9 @@
  */
 import { supabase } from "../src/supabase.js";
 import { embedChain } from "../src/memoria/embedder.js";
-import { allCollectors } from "../src/memoria/sources.js";
+import { DATA_DIR } from "../src/conversations.js";
+import { env } from "../src/env.js";
+import { fuentes } from "../src/memoria/fuentes-archivos.js";
 import { MemoryIndex, memoriaDir } from "../src/memoria/store.js";
 import { syncIndex } from "../src/memoria/sync.js";
 
@@ -24,7 +26,7 @@ async function main() {
   const chain = embedChain();
   const idx = await MemoryIndex.load(dir);
   let lastLine = "";
-  const res = await syncIndex(idx, allCollectors(supabase), chain, {
+  const res = await syncIndex(idx, fuentes(supabase, { vault: env.VAULT_PATH, dataDir: DATA_DIR }), chain, {
     full,
     onProgress: (p) => {
       const line =

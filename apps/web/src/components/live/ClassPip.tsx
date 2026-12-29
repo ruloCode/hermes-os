@@ -12,6 +12,7 @@
 // Abrirla exige un gesto del usuario: por eso es un botón aparte del inicio
 // (el arranque ya gasta su gesto en pedir el mic y la pestaña de Meet).
 
+import { desktopApp } from "@/lib/desktop";
 import {
   createContext,
   useCallback,
@@ -22,7 +23,10 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { teamWindows, type LiveHelpIntent } from "@hermes/shared";
+import { QUICK_LIVE, teamWindows, type LiveHelpIntent } from "@hermes/shared";
+import { JuntaChat } from "@/components/juntas/JuntaChat";
+import { JuntaUiProvider } from "@/components/juntas/junta-ui";
+import { Segmented } from "@/components/ui/Segmented";
 import { fmtLiveClock, useLiveMeeting } from "@/state/LiveMeetingProvider";
 import { AutoHelpToggle } from "@/components/ingles/AutoHelpToggle";
 import { MeetingHelpFeed, TEAM_HELP } from "./LiveSuggestionsRail";
@@ -74,7 +78,8 @@ export function ClassPipProvider({ children }: { children: ReactNode }) {
   const [supported, setSupported] = useState(false);
 
   useEffect(() => {
-    setSupported(!!window.documentPictureInPicture);
+    // En la app de Mac la función existe pero no abre nada.
+    setSupported(!!window.documentPictureInPicture && !desktopApp());
   }, []);
 
   const closePip = useCallback(() => {
@@ -219,6 +224,24 @@ function MeetingPipContent() {
     return () => clearInterval(t);
   }, []);
 
+  const [panel, setPanel] = useState<"ayudas" | "chat">("ayudas");
+  const [cita, setCita] = useState<string | null>(null);
+  const [foco, setFoco] = useState(0);
+  const conChat = live.chat !== null;
+  const ui = useMemo(
+    () =>
+      conChat
+        ? {
+            citar: (t: string) => {
+              setCita(t.slice(0, 600));
+              setPanel("chat");
+              setFoco((n) => n + 1);
+            },
+          }
+        : null,
+    [conChat],
+  );
+
   const nowMs = live.startedAt ? Date.now() - live.startedAt : 0;
   const windows = live.isTeam ? teamWindows(live.suggestions, live.segments, live.selfSpeaker) : [];
   const spoke = windows.filter((w) => w.spoke).length;
@@ -269,9 +292,37 @@ function MeetingPipContent() {
         </div>
       )}
 
-      <MeetingHelpFeed compact />
+      {conChat && (
+        <Segmented
+          ariaLabel="Panel de la junta"
+          className="self-start"
+          value={panel}
+          onChange={setPanel}
+          options={[
+            { value: "ayudas", label: "Ayudas" },
+            { value: "chat", label: "Preguntar" },
+          ]}
+        />
+      )}
+      {conChat && panel === "chat" ? (
+        <JuntaChat
+          compacto
+          mensajes={live.chat ?? []}
+          onPreguntar={live.askChat}
+          onDetener={live.stopChat}
+          rapidas={QUICK_LIVE}
+          vacio="Pregunta sobre lo que se ha dicho o sobre el proyecto."
+          cita={cita}
+          onQuitarCita={() => setCita(null)}
+          foco={foco}
+        />
+      ) : (
+        <JuntaUiProvider value={ui}>
+          <MeetingHelpFeed compact />
+        </JuntaUiProvider>
+      )}
 
-      {live.isTeam ? (
+      {conChat && panel === "chat" ? null : live.isTeam ? (
         <div className="grid shrink-0 grid-cols-3 gap-1.5">
           {TEAM_HELP.map((h) => (
             <button

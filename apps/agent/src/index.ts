@@ -172,9 +172,13 @@ import { mountGymRoutes } from "./gym/routes.js";
 import { mountUpworkRoutes, runUpworkSync } from "./upwork/routes.js";
 import { mountEnglishPlanRoutes } from "./english/plan-routes.js";
 import { mountDojoRoutes } from "./dojo/routes.js";
+import { aparatos } from "./aparatos/aparatos.js";
+import { aparatoPuede, esCanje } from "./aparatos/routes.js";
+import { enNube, rutaEnNube } from "./nube/modo.js";
 import { mountV6Routes, registerV6Jobs } from "./v6.js";
 import { chatModel } from "./agent/models.js";
 import { adjuntosDelTurno } from "./frentes/adjuntos.js";
+import { abrirTurno } from "./conectores/imagenes.js";
 import { frenteTurn } from "./frentes/conversation.js";
 import { transcribe } from "./meetings/stt.js";
 import { listExecutions, getExecution } from "./tasks/executions.js";
@@ -212,7 +216,7 @@ import { getUsdCopRate } from "./finance/fx.js";
 import { listWallets, setWalletBalance, balancesToText } from "./finance/wallets.js";
 import { filePlanStore, suggestPlan, validatePlanItems } from "./finance/plan.js";
 import { ingestNotifMovements, validateNotifMovements } from "./finance/notifications.js";
-import { financeGate } from "./finance/guard.js";
+import { financeGate, origenDe, turnoDesde } from "./finance/guard.js";
 import { loadHistory, recordBalance } from "./finance/history.js";
 import {
   createHabit,
@@ -351,7 +355,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // la red lo cargan desde http://192.168.x.x:31415 — con el allowlist viejo (solo
 // localhost) el preflight moría y no había dashboard desde otro PC.
 const LAN_ORIGIN =
-  /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|[a-z0-9-]+\.(?:local|ts\.net))(?::\d+)?$/i;
+  /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\]|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.\d{1,3}\.\d{1,3}\.\d{1,3}|[a-z0-9-]+\.local|(?:[a-z0-9-]+\.){1,2}ts\.net)(?::\d+)?$/i;
 
 // Private Network Access: Chrome exige que un preflight que va de una IP
 // privada a loopback lo autorice explícitamente. Se responde ANTES del cors
@@ -414,19 +418,26 @@ function approvalBridgeOk(method: string, path: string, token: string | undefine
 }
 
 app.use("*", async (c, next) => {
-  if (env.HERMES_API_KEY && c.req.path !== "/health" && !approvalBridgeOk(c.req.method, c.req.path, c.req.header("X-Hermes-Approval"))) {
+  if (env.HERMES_API_KEY && c.req.path !== "/health" && !esCanje(c.req.method, c.req.path) && !approvalBridgeOk(c.req.method, c.req.path, c.req.header("X-Hermes-Approval"))) {
     const auth = c.req.header("Authorization") ?? "";
     const bearer = auth.startsWith("Bearer ") ? auth.slice(7) : "";
     const queryKey = c.req.method === "GET" ? (c.req.query("key") ?? "") : "";
     const staticOk = bearer === env.HERMES_API_KEY || queryKey === env.HERMES_API_KEY;
     const tvOk = !!env.HERMES_TV_TOKEN && bearer === env.HERMES_TV_TOKEN && tvTokenAllows(c.req.method, c.req.path);
-    if (!staticOk && !tvOk) {
+    // Un teléfono vinculado (aparatos/): su propio permiso, sin pasar por Supabase.
+    const aparatoOk = !staticOk && aparatoPuede(c.req.path) && (await aparatos.vale(bearer || queryKey));
+    if (!staticOk && !tvOk && !aparatoOk) {
       const userId = await verifySupabaseToken(bearer || queryKey);
       if (!userId) return c.json({ error: "unauthorized" }, 401);
     }
   }
   await next();
 });
+
+// En el servidor propio solo existen las rutas de la lista (nube/modo.ts).
+if (enNube()) {
+  app.use("*", async (c, next) => (rutaEnNube(c.req.method, c.req.path) ? next() : c.json({ error: "Esto no está disponible en la nube." }, 404)));
+}
 
 // v6 «Núcleo» (gasto, memoria v2, preparación de junta, repaso de inglés, finanzas de hoy, foco,
 // pulso): se monta ANTES que el resto porque Hono atiende la primera ruta registrada y comodines
@@ -470,17 +481,9 @@ app.post("/v1/chat/completions", async (c) => {
   }
   if (!lastUser && !adjuntos) return c.json({ error: "no user message" }, 400);
   if (adjuntos && isLocalMode()) return c.json({ error: "En modo avión no se pueden abrir adjuntos." }, 400);
-  // De dónde escribe el dueño. Desde el teléfono, "abre X" / "toca" / "lee la
-  // pantalla" son sobre el TELÉFONO; sin esta línea el modelo los resolvía en
-  // la Mac (abría el Chrome de Hermes). Solo va al prompt del turno: lo que se
-  // guarda en la conversación es el texto tal cual.
-  const gate = financeGate((h) => c.req.header(h));
-  const phoneNote =
-    c.req.header("X-Hermes-Client") === "phone"
-      ? "[Escribo desde mi teléfono (Hermes Phone). \"Abre\", \"toca\", \"escribe\", \"lee la pantalla\" son en el TELÉFONO con las tools phone_*, salvo que diga \"en la Mac\" / \"en el computador\" / \"en el PC\": eso es mac_open y mac_media.]" +
-        (gate.note ? `\n${gate.note}` : "")
-      : null;
-  const clientNote = [front?.note, phoneNote, adjuntos?.nota].filter(Boolean).join("\n") || null;
+  // De dónde escribe el dueño: solo va al prompt del turno; lo que se guarda es el texto tal cual.
+  const origen = turnoDesde(origenDe((h) => c.req.header(h)));
+  const clientNote = [front?.note, origen.nota, adjuntos?.nota].filter(Boolean).join("\n") || null;
 
   // "new" = sesión fresca (tab nuevo); uuid = resume de esa sesión; sin
   // header = mapeo legado (clientes viejos / voz).
@@ -553,6 +556,7 @@ app.post("/v1/chat/completions", async (c) => {
 
     let assistantText = "";
     const toolsUsed: string[] = [];
+    const imagenes = front ? abrirTurno(front.frente.id, (a) => void send({ hermes: { imagen: a } }), c.req.raw.signal) : null;
     const result = await runAgentTurn({
       prompt: clientNote ? `${clientNote}\n\n${lastUser || "Mira lo que adjunté."}` : lastUser,
       model: front ? chatModel(body.modelo) : undefined,
@@ -560,10 +564,10 @@ app.post("/v1/chat/completions", async (c) => {
       // Sesión viva del CLI por cliente, base del prompt por sesión y tools por canal (agent/session.ts).
       channel: "chat",
       clientSession,
-      client: c.req.header("X-Hermes-Client") === "phone" ? "phone" : "web",
+      client: origen.client,
       userText: lastUser,
       fresh: resumeHeader === "new",
-      disallowedTools: gate.disallowedTools,
+      disallowedTools: origen.disallowedTools,
       project: focusProject,
       scope: front?.scope,
       frente: front?.frente.id,
@@ -585,6 +589,7 @@ app.post("/v1/chat/completions", async (c) => {
       // Detener en el cliente (o cerrar la conexión) corta el turno de verdad.
       signal: c.req.raw.signal,
     });
+    const creadas = imagenes?.cerrar() ?? [];
 
     if (result.sdkSessionId) {
       await saveSdkSession(clientSession, result.sdkSessionId, "text");
@@ -596,6 +601,7 @@ app.post("/v1/chat/completions", async (c) => {
       assistantText || result.finalText,
       clientSession,
       adjuntos?.adjuntos,
+      creadas.length ? { adjuntos: creadas } : undefined,
     );
     // Aprendizaje: una revisión barata mira el turno y propone skills/perfil.
     // Va después de responder y en otro proceso: no toca este turno ni su caché.
@@ -1320,7 +1326,7 @@ app.post("/phone/notify", async (c) => {
   const title = typeof body.title === "string" ? body.title.trim() : "";
   const text = typeof body.body === "string" ? body.body.trim() : "";
   if (!title && !text) return c.json({ ok: false, error: "Falta title o body." }, 400);
-  const notice = await phoneLink.notify({ title: title || "Hermes", body: text, source: "agent" });
+  const notice = await phoneLink.notify({ title: title || "Hermes", body: text, source: "agent", directo: true });
   if (!notice) return c.json({ ok: false, error: "No se pudo guardar el aviso." }, 500);
   return c.json({ ok: true, notice });
 });

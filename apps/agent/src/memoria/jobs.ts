@@ -11,7 +11,11 @@ import { supabase } from "../supabase.js";
 import { embedChain } from "./embedder.js";
 import { modelDecider, runDream, type DreamRun } from "./dream.js";
 import { flushIndex, withIndex } from "./service.js";
-import { allCollectors } from "./sources.js";
+import { DATA_DIR } from "../conversations.js";
+import { env } from "../env.js";
+import { fuentes } from "./fuentes-archivos.js";
+import { versionar } from "./historial.js";
+import { copiar } from "./copia.js";
 import { noteDreamRun } from "./status.js";
 import { syncIndex, type SyncResult } from "./sync.js";
 
@@ -21,7 +25,7 @@ export const DREAM_MINUTE = 30;
 
 export async function runMemoriaSync(full = false): Promise<SyncResult> {
   await flushIndex();
-  return withIndex((idx) => syncIndex(idx, allCollectors(supabase), embedChain(), { full }));
+  return withIndex((idx) => syncIndex(idx, fuentes(supabase, { vault: env.VAULT_PATH, dataDir: DATA_DIR }), embedChain(), { full }));
 }
 
 /** Día local AAAA-MM-DD (la hora de la máquina es la del dueño). */
@@ -60,6 +64,25 @@ export function registerMemoriaJobs(): void {
     (r) =>
       `${r.docs} documentos · ${r.embedded} vectores nuevos · ${r.removed} quitados${Object.keys(r.sourceErrors).length ? ` · ${Object.keys(r.sourceErrors).length} fuentes con error` : ""}${r.engineError ? ` · sin vectores: ${r.engineError.slice(0, 80)}` : ""}`,
   );
+  // Cada minuto: versión de lo que cambió en las notas y, si cambió algo, al índice ya.
+  if (env.VAULT_PATH) {
+    registerJob(
+      "notas-historial",
+      60_000,
+      async () => {
+        const cambios = await versionar(env.VAULT_PATH);
+        if (cambios) await runMemoriaSync(false);
+        return cambios;
+      },
+      (n) => (n ? `${n} archivos con versión nueva` : null),
+    );
+    registerJob(
+      "copia-local",
+      30 * 60_000,
+      () => copiar({ vault: env.VAULT_PATH, dataDir: DATA_DIR, disco: process.env.HERMES_BACKUP_DISK || undefined }),
+      (r) => r,
+    );
+  }
   registerJob(
     "memoria-sueño",
     5 * 60_000,

@@ -15,7 +15,14 @@ export interface OpcionMenu {
   onClick: () => void;
 }
 
-export function Menu({ etiqueta, boton, clase, opciones, lado = "izquierda" }: { etiqueta: string; boton: ReactNode; clase: string; opciones: OpcionMenu[]; lado?: "izquierda" | "derecha" }) {
+/** Hacia dónde se abre: según dónde haya sitio alrededor del botón. */
+const ABRE = {
+  arriba: "bottom-full mb-2",
+  abajo: "top-full mt-2",
+  lado: "bottom-0 left-full ml-3",
+};
+
+export function Menu({ etiqueta, boton, clase, opciones, lado = "izquierda", abre = "arriba" }: { etiqueta: string; boton: ReactNode; clase: string; opciones: OpcionMenu[]; lado?: "izquierda" | "derecha"; abre?: keyof typeof ABRE }) {
   const [abierto, setAbierto] = useState(false);
   const caja = useRef<HTMLDivElement>(null);
   const disparador = useRef<HTMLButtonElement>(null);
@@ -57,7 +64,7 @@ export function Menu({ etiqueta, boton, clase, opciones, lado = "izquierda" }: {
         <div
           role="menu"
           aria-label={etiqueta}
-          className={`absolute bottom-full z-30 mb-2 w-[min(288px,calc(100vw-32px))] rounded-lg border border-line-2 bg-panel p-1.5 shadow-[var(--shadow-pop)] ${lado === "derecha" ? "right-0" : "left-0"}`}
+          className={`absolute z-30 ${ABRE[abre]} max-h-[min(60vh,440px)] w-[min(288px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-line-2 bg-panel p-1.5 shadow-[var(--shadow-pop)] ${abre === "lado" ? "" : lado === "derecha" ? "right-0" : "left-0"}`}
         >
           {opciones.map((o) => (
             <button

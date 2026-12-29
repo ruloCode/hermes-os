@@ -20,6 +20,23 @@ export const FINANCE_TOOLS = [
   "get_finance_today",
 ].map((t) => `mcp__hermes__${t}`);
 
+/** Sin decirlo, «abre X» o «lee la pantalla» se resolvía en la Mac. Va en el turno, no en lo guardado. */
+const NOTA_TELEFONO =
+  '[Escribo desde mi teléfono (Hermes Phone). "Abre", "toca", "escribe", "lee la pantalla" son en el TELÉFONO con las tools phone_*, salvo que diga "en la Mac" / "en el computador" / "en el PC": eso es mac_open y mac_media.]';
+
+/** Qué cambia en un turno según de dónde se envió. */
+export function turnoDesde(desde: "telefono" | "telefono-finanzas" | undefined): { client: "web" | "phone"; disallowedTools: string[]; nota: string | null } {
+  if (!desde) return { client: "web", disallowedTools: [], nota: null };
+  const gate = financeGate((h) => (h === "X-Hermes-Client" ? "phone" : h === "X-Hermes-Finance" && desde === "telefono-finanzas" ? "unlocked" : undefined));
+  return { client: "phone", disallowedTools: gate.disallowedTools, nota: [NOTA_TELEFONO, gate.note].filter(Boolean).join("\n") };
+}
+
+/** El origen de un pedido, para guardarlo con el mensaje: la cola puede correrlo cuando el teléfono ya no está. */
+export function origenDe(header: (name: string) => string | undefined): "telefono" | "telefono-finanzas" | undefined {
+  if (header("X-Hermes-Client") !== "phone") return undefined;
+  return financeGate(header).locked ? "telefono" : "telefono-finanzas";
+}
+
 export interface FinanceGate {
   locked: boolean;
   disallowedTools: string[];

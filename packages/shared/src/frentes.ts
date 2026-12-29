@@ -7,6 +7,7 @@
  *
  * Tests en `apps/agent/src/frentes/frentes.test.ts`.
  */
+import type { PasoProceso } from "./turno.js";
 import { textKey } from "./meeting-outcomes.js";
 
 export const FRENTE_AVATARS = ["rombo", "hexagono", "circulo", "pico", "flor", "cuadro"] as const;
@@ -46,6 +47,8 @@ export interface Frente {
   noSoyYo: string[];
   repos: FrenteRepo[];
   servidor?: FrenteServidor;
+  /** Cómo debe comportarse este agente, en palabras del dueño (un tutor, un entrenador…). */
+  instrucciones?: string;
   /** Convertir cada junta en specs sin que lo pidan. */
   alTerminarJunta: boolean;
 }
@@ -88,6 +91,7 @@ export function normalizeFrentes(raw: unknown): Frente[] {
       return true;
     });
     const servidor = normalizeServidor(o.servidor);
+    const instrucciones = typeof o.instrucciones === "string" ? o.instrucciones.trim().slice(0, 4000) : "";
     out.push({
       id,
       nombre: String(o.nombre ?? id).trim() || id,
@@ -99,6 +103,7 @@ export function normalizeFrentes(raw: unknown): Frente[] {
         .map((r) => ({ ruta: String(rec(r).ruta ?? "").trim(), base: String(rec(r).base ?? "").trim() || "main" }))
         .filter((r) => r.ruta && /^[\w./-]+$/.test(r.base) && !r.base.startsWith("-")),
       ...(servidor ? { servidor } : {}),
+      ...(instrucciones ? { instrucciones } : {}),
       alTerminarJunta: o.alTerminarJunta === true,
     });
   }
@@ -158,9 +163,13 @@ export type FrenteCard =
 export interface Adjunto {
   id: string;
   nombre: string;
-  tipo: "imagen" | "documento";
+  /** «video» solo lo muestra el agente: el modelo no puede leerlo. */
+  tipo: "imagen" | "documento" | "video";
   mime: string;
   bytes: number;
+  /** En píxeles, solo imágenes: guardan su lugar antes de cargar. */
+  ancho?: number;
+  alto?: number;
 }
 
 export interface FrenteMessage {
@@ -170,6 +179,11 @@ export interface FrenteMessage {
   ts: string;
   card?: FrenteCard;
   adjuntos?: Adjunto[];
+  /** Cómo llegó a la respuesta (solo las recientes). */
+  proceso?: PasoProceso[];
+  segundos?: number;
+  /** El dueño la cortó. */
+  detenido?: boolean;
 }
 
 // ── Repos ───────────────────────────────────────────────────────────────

@@ -64,5 +64,7 @@ export function childEnv(extra: Record<string, string> = {}): Record<string, str
   // ANTHROPIC_API_KEY solo si el dueño la puso explícitamente: sin ella el
   // CLI usa el login de la suscripción, que es el modo normal de Hermes.
   if (process.env.ANTHROPIC_API_KEY) out.ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
+  // En el servidor propio no hay llavero: la clave de la suscripción llega por el entorno.
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) out.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   return { ...out, ...extra };
 }

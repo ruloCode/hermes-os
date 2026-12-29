@@ -27,7 +27,7 @@ export interface RepartoDeUso {
 const TAREAS: [RegExp, string][] = [
   [/^(meetings\.(specs|cross))$/, "Escribir specs"],
   [/^meetings\.(ingest|project)$/, "Actas"],
-  [/^(meetings\.(strategic|prep)|copilot\.(fast|polish|concepts|team))$/, "Juntas en vivo"],
+  [/^(meetings\.(strategic|prep|chat)|copilot\.(fast|polish|concepts|team))$/, "Juntas en vivo"],
   [/^(chat|tutor)$/, "Conversaciones"],
   [/^cli\.run$/, "Implementar"],
   [/^(task|scheduled|executions\.analysis|office\.queue|cloud\.agent)$/, "Tareas"],

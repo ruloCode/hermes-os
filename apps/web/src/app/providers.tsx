@@ -1,6 +1,7 @@
 "use client";
 
 import { ConversationProvider } from "@elevenlabs/react";
+import { EN_NUBE } from "@/lib/hermes";
 import { ThemeProvider } from "@/state/ThemeProvider";
 import { VoiceBusyProvider } from "@/components/VoiceBusyContext";
 import { HermesDataProvider } from "@/state/HermesDataProvider";
@@ -72,9 +73,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
                                 panel de configuración, para TODAS las rutas. */}
                             <SignActionsBridge />
                             <SignsPanel />
-                            <BootGate>
-                              <AppShell>{children}</AppShell>
-                            </BootGate>
+                            {/* La cortina espera datos que en la nube no existen. */}
+                            {EN_NUBE ? <AppShell>{children}</AppShell> : <BootGate><AppShell>{children}</AppShell></BootGate>}
                           </DocViewerProvider>
                         </UiHandsProvider>
                       </GestureControlProvider>

@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, type ReactNode, useContext } from "react";
+import { juntaClock, parseJuntaClock } from "@hermes/shared";
+import { Copiar } from "./Copiar";
 import { useDocViewer } from "./DocViewer";
 
 /**
@@ -17,6 +19,20 @@ import { useDocViewer } from "./DocViewer";
 // Proyecto en foco del <Markdown> actual: desambigua wikilinks repetidos al
 // resolverlos en el server. Lo lee <DocRef> sin tener que pasar props abajo.
 const MdProjectCtx = createContext<string | undefined>(undefined);
+
+/** Qué hace un minuto citado, `[12:34]`. Sin esto (o si devuelve null) es texto. */
+type IrA = (ms: number) => (() => void) | null;
+const MdMinutoCtx = createContext<IrA | undefined>(undefined);
+
+function Minuto({ ms }: { ms: number }) {
+  const ir = useContext(MdMinutoCtx)?.(ms);
+  if (!ir) return <span className="text-text-dim tabular-nums">({juntaClock(ms)})</span>;
+  return (
+    <button type="button" className="md-minuto" onClick={ir} title="Ver esa parte de la transcripción">
+      {juntaClock(ms)}
+    </button>
+  );
+}
 
 // ¿La URL de un [texto](url) apunta a un .md del vault (no a http/mailto)?
 function isDocLink(href: string): boolean {
@@ -42,7 +58,7 @@ function DocRef({ refName, label }: { refName: string; label: string }) {
 function renderInline(text: string, kp: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   const re =
-    /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^\]]+\]\])|(\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_]))|(\[[^\]]+\]\([^)]+\))/gu;
+    /(`[^`]+`)|(\*\*[^*]+\*\*)|(\[\[[^\]]+\]\])|(\*[^*\n]+\*|(?<![\p{L}\p{N}_])_[^_\n]+_(?![\p{L}\p{N}_]))|(\[[^\]]+\]\([^)]+\))|(\[(?:\d{1,2}:)?\d{1,3}:[0-5]\d\])/gu;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -63,6 +79,8 @@ function renderInline(text: string, kp: string): ReactNode[] {
       const inner = tok.slice(2, -2);
       const [name, alias] = inner.split("|");
       nodes.push(<DocRef key={key} refName={name.trim()} label={(alias ?? name).trim()} />);
+    } else if (tok.startsWith("[") && parseJuntaClock(tok) !== null) {
+      nodes.push(<Minuto key={key} ms={parseJuntaClock(tok)!} />);
     } else if (tok.startsWith("[")) {
       const mm = /\[([^\]]+)\]\(([^)]+)\)/.exec(tok);
       if (mm && isDocLink(mm[2])) {
@@ -87,6 +105,20 @@ function renderInline(text: string, kp: string): ReactNode[] {
   return nodes;
 }
 
+function Codigo({ texto }: { texto: string }) {
+  return (
+    <div className="relative">
+      <pre className="md-pre">
+        <code>{texto}</code>
+      </pre>
+      <Copiar texto={texto} etiqueta="Copiar el código" clase="absolute top-1.5 right-1.5 bg-panel-2" />
+    </div>
+  );
+}
+
+/** Una lista dentro de otra se ve más adentro. */
+const sangria = (l: string) => ({ marginLeft: Math.min(4, Math.floor((/^\s*/.exec(l)?.[0].replace(/\t/g, "  ").length ?? 0) / 2)) * 18 });
+
 const SPECIAL = /^(#{1,6})\s|^```|^>\s?|^\s*[-*+]\s+|^\s*\d+\.\s+|^(-{3,}|\*{3,}|_{3,})\s*$/;
 
 /** Celdas de «| a | b |»; una barra escapada (\|) es texto. */
@@ -96,7 +128,7 @@ const celdas = (l: string) =>
 const esTabla = (lines: string[], i: number) =>
   !!lines[i]?.includes("|") && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1] ?? "") && lines[i + 1].includes("|");
 
-export function Markdown({ source, project }: { source: string; project?: string }) {
+export function Markdown({ source, project, irA }: { source: string; project?: string; irA?: IrA }) {
   const lines = source.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let i = 0;
@@ -112,9 +144,7 @@ export function Markdown({ source, project }: { source: string; project?: string
       while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
       i++; // cierra la valla
       blocks.push(
-        <pre key={key++} className="md-pre">
-          <code>{buf.join("\n")}</code>
-        </pre>,
+        <Codigo key={key++} texto={buf.join("\n")} />,
       );
       continue;
     }
@@ -186,7 +216,7 @@ export function Markdown({ source, project }: { source: string; project?: string
       const items: ReactNode[] = [];
       while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
         items.push(
-          <li key={items.length} className="md-li">
+          <li key={items.length} className="md-li" style={sangria(lines[i])}>
             {renderInline(lines[i].replace(/^\s*[-*+]\s+/, ""), `li${key}-${items.length}`)}
           </li>,
         );
@@ -203,16 +233,17 @@ export function Markdown({ source, project }: { source: string; project?: string
     // Lista ordenada
     if (/^\s*\d+\.\s+/.test(line)) {
       const items: ReactNode[] = [];
+      const desde = Number(/\d+/.exec(line)?.[0] ?? 1);
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
         items.push(
-          <li key={items.length} className="md-li">
+          <li key={items.length} className="md-li" style={sangria(lines[i])}>
             {renderInline(lines[i].replace(/^\s*\d+\.\s+/, ""), `ol${key}-${items.length}`)}
           </li>,
         );
         i++;
       }
       blocks.push(
-        <ol key={key++} className="md-ol">
+        <ol key={key++} start={desde} className="md-ol">
           {items}
         </ol>,
       );
@@ -240,7 +271,9 @@ export function Markdown({ source, project }: { source: string; project?: string
 
   return (
     <MdProjectCtx.Provider value={project}>
-      <div className="md">{blocks}</div>
+      <MdMinutoCtx.Provider value={irA}>
+        <div className="md">{blocks}</div>
+      </MdMinutoCtx.Provider>
     </MdProjectCtx.Provider>
   );
 }

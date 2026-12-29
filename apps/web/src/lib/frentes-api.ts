@@ -1,6 +1,6 @@
 // Cliente de los frentes (`/frentes*`): barra, conversación, ficha y dictado.
 
-import type { Adjunto, Correccion, FrenteFicha, FrenteMessage, FrenteResumen, FrenteSpec, MeetingSummary, RepoState } from "@hermes/shared";
+import type { Adjunto, Correccion, EstadoTurno, EventoTurno, MensajeEnCola, FrenteFicha, FrenteMessage, FrenteResumen, FrenteSpec, MeetingSummary, RepoState } from "@hermes/shared";
 import { hermesFetch, hermesGet, hermesPost, sseUrl } from "./hermes";
 
 export interface JuntaFila extends MeetingSummary {
@@ -50,8 +50,46 @@ export interface ModelosChat {
 }
 export const getModelos = () => hermesGet<ModelosChat>("/frentes/modelos");
 
+/** Lo que llega por el canal de turnos: la foto de todos al conectar y luego cada evento. */
+export type AvisoTurno = { todos: Record<string, EstadoTurno> } | { frente: string; ev: EventoTurno } | { latido: true };
+export const urlTurnos = () => sseUrl("/frentes/turnos/eventos");
+
+/** Devuelve el motivo si no salió. El `id` evita que un reintento lo ejecute dos veces. */
+export async function enviarMensaje(frente: string, m: { id: string; texto: string; adjuntos: string[]; modelo?: string }): Promise<string | null> {
+  const mandar = async () => {
+    const res = await hermesFetch(at(frente, "/mensajes"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(m),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const j = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    return j?.ok ? null : (j?.error ?? `El agente respondió ${res.status}.`);
+  };
+  try {
+    return await mandar();
+  } catch {
+    // La red pudo cortarse con el mensaje ya recibido: con el mismo id, repetir es seguro.
+    return mandar().catch(() => "El agente no contesta.");
+  }
+}
+const orden = (frente: string, ruta: string) => hermesPost<{ ok: boolean }>(at(frente, ruta)).then((r) => r.ok, () => false);
+export const detenerTurno = (frente: string) => orden(frente, "/turno/detener");
+export const reintentarTurno = (frente: string) => orden(frente, "/turno/reintentar");
+export const seguirCola = (frente: string) => orden(frente, "/cola/seguir");
+export const adelantarEnCola = (frente: string, id: string) => orden(frente, `/cola/${id}/ya`);
+export async function quitarDeCola(frente: string, id: string): Promise<MensajeEnCola | null> {
+  const res = await hermesFetch(at(frente, `/cola/${id}`), { method: "DELETE" }).catch(() => null);
+  return ((await res?.json().catch(() => null)) as { mensaje?: MensajeEnCola } | null)?.mensaje ?? null;
+}
+
 /** Dirección con la llave en la URL: <img> no puede mandar cabeceras. */
 export const urlAdjunto = (frente: string, id: string) => sseUrl(at(frente, `/adjuntos/${id}`));
+
+export const urlDescarga = (frente: string, id: string) => {
+  const u = urlAdjunto(frente, id);
+  return `${u}${u.includes("?") ? "&" : "?"}descargar=1`;
+};
 
 export async function subirAdjunto(frente: string, file: File): Promise<Adjunto> {
   const form = new FormData();

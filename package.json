@@ -19,6 +19,7 @@
     "setup:elevenlabs": "pnpm --filter @hermes/agent exec tsx scripts/setup-elevenlabs-agent.ts",
     "sala:portraits": "pnpm --filter @hermes/agent exec tsx scripts/sala-portraits.ts",
     "brand:sync": "pnpm --filter @hermes/agent exec tsx scripts/brand-sync.ts",
+    "bobul": "pnpm --filter @hermes/bobul start",
     "test": "pnpm -r --if-present test"
   },
   "devDependencies": {

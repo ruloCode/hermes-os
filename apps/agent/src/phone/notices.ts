@@ -52,6 +52,8 @@ export interface NoticeInput {
   source: NoticeSource;
   ref?: string;
   extra?: NoticeExtra;
+  /** Uno de los motivos que sí interrumpen, o un resumen: no espera ni gasta presupuesto. */
+  directo?: boolean;
 }
 
 export const NOTICE_TTL_MS = 24 * 60 * 60_000;
@@ -101,7 +103,7 @@ export function admitNotice(
     ...(input.extra ? { extra: input.extra } : {}),
     created_at: o.nowIso,
   };
-  const over = usedToday(notices, o.nowIso, o.tz) >= o.budget;
+  const over = !input.directo && usedToday(notices, o.nowIso, o.tz) >= o.budget;
   const notice: PhoneNotice = over
     ? { ...base, status: "dropped", reason: `presupuesto diario (${o.budget}) agotado` }
     : { ...base, status: "queued" };

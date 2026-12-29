@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { NetworkInterfaceInfo } from "node:os";
-import { currentRoutes, detectTailnetIp, isTailnetIp } from "./routes.js";
+import { currentRoutes, detectTailnetIp, isTailnetIp, refreshTunnel } from "./routes.js";
 
 const v4 = (address: string, internal = false): NetworkInterfaceInfo => ({
   address,
@@ -48,4 +48,12 @@ test("las rutas usan la IP LAN de AHORA y prefieren el nombre MagicDNS sobre la 
     lan: null,
     tailnet: null,
   });
+});
+
+test("el túnel se enseña solo si es de cloudflared, y se olvida cuando se cae", async () => {
+  const dice = (hostname: string) => (async () => Response.json({ hostname })) as unknown as typeof fetch;
+  assert.equal(await refreshTunnel(dice("uno-dos.trycloudflare.com")), "https://uno-dos.trycloudflare.com");
+  assert.equal(currentRoutes().tunnel, "https://uno-dos.trycloudflare.com");
+  assert.equal(await refreshTunnel(dice("malo.com/x.trycloudflare.com")), null);
+  assert.equal("tunnel" in currentRoutes(), false);
 });

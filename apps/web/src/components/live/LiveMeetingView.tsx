@@ -1,16 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { QUICK_LIVE, segmentAt } from "@hermes/shared";
 import { useHermesData } from "@/hooks/useHermesData";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { PanelState } from "@/components/ui/PanelState";
+import { Segmented } from "@/components/ui/Segmented";
 import { ViewHeader } from "@/components/ui/ViewHeader";
 import { Button } from "@/components/ui/Button";
+import { CopiarJunta } from "@/components/juntas/CopiarJunta";
+import { JuntaChat } from "@/components/juntas/JuntaChat";
+import { JuntaUiProvider } from "@/components/juntas/junta-ui";
 import { fmtLiveClock, useLiveMeeting } from "@/state/LiveMeetingProvider";
 import { LiveFocus } from "./LiveFocus";
 import { LiveCoachStrip } from "./LiveCoachStrip";
 import { LiveTranscript } from "./LiveTranscript";
-import { LiveSuggestionsRail } from "./LiveSuggestionsRail";
+import { LiveSuggestionsRail, UltimaAyuda } from "./LiveSuggestionsRail";
 import { LiveSourceMeters, MicPicker, MicWarningBanner } from "./MicControls";
 import { useClassPip } from "./ClassPip";
 
@@ -25,10 +30,24 @@ import { useClassPip } from "./ClassPip";
  */
 export function LiveMeetingView({ asView = false, foco = false }: { asView?: boolean; foco?: boolean } = {}) {
   const live = useLiveMeeting();
-  // `foco`: una ayuda a la vez (interfaz por agentes). La vista completa queda a un clic.
-  const [completa, setCompleta] = useState(false);
+  // `foco`: interfaz por agentes. Abre con todo el historial; «una ayuda a la vez» queda a un clic.
+  const [completa, setCompleta] = useState(true);
   const enFoco = foco && !completa && !live.isClass;
   const pip = useClassPip();
+  // ⌘J: preguntar, estés donde estés (también desde «una ayuda a la vez»).
+  const [preguntar, setPreguntar] = useState(0);
+  const conChat = live.chat !== null && !live.isClass;
+  useEffect(() => {
+    if (!conChat) return;
+    const tecla = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "j") return;
+      e.preventDefault();
+      setCompleta(true);
+      setPreguntar((n) => n + 1);
+    };
+    window.addEventListener("keydown", tecla);
+    return () => window.removeEventListener("keydown", tecla);
+  }, [conChat]);
   const what = live.isClass ? "la clase" : "la junta";
   const { projects } = useHermesData();
   const projectName =
@@ -106,6 +125,9 @@ export function LiveMeetingView({ asView = false, foco = false }: { asView?: boo
               ? "Tus correcciones van al reporte: errores recurrentes y drills para practicar con la tutora."
               : "Transcript final → resumen + accionables. El detalle se abre solo al terminar."}
           </p>
+          <div className="mt-2">
+            <CopiarJunta simple />
+          </div>
         </div>
       </div>,
     );
@@ -113,13 +135,14 @@ export function LiveMeetingView({ asView = false, foco = false }: { asView?: boo
 
   if (live.phase === "error") {
     return frame(
-      <div className="grid h-full place-items-center px-4">
+      <div className="grid h-full place-content-center justify-items-center gap-3 px-4">
         <PanelState
           kind="error"
           title={live.isClass ? "La clase falló" : "La junta falló"}
           hint={live.error ?? undefined}
           retry={live.reset}
         />
+        {live.segments.length > 0 && <CopiarJunta simple />}
       </div>,
     );
   }
@@ -151,6 +174,7 @@ export function LiveMeetingView({ asView = false, foco = false }: { asView?: boo
           {completa ? "Una ayuda a la vez" : "Vista completa"}
         </Button>
       )}
+      {enFoco && <CopiarJunta />}
       <span className="hidden md:block">
         <LiveSourceMeters />
       </span>
@@ -253,6 +277,8 @@ export function LiveMeetingView({ asView = false, foco = false }: { asView?: boo
         {/* ── Transcript + copiloto ────────────────────────────────── */}
         {enFoco ? (
           <LiveFocus />
+        ) : conChat ? (
+          <JuntaConChat preguntar={preguntar} />
         ) : (
           <div className="flex min-h-0 flex-1 gap-3 max-lg:flex-col">
             <LiveTranscript />
@@ -295,6 +321,92 @@ export function LiveMeetingView({ asView = false, foco = false }: { asView?: boo
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * Transcripción, ayudas y chat. Con sitio van los tres a la vista; si no, las
+ * ayudas y el chat comparten panel. Se mide el ancho de la vista y no el de la
+ * ventana: las barras laterales se abren y se cierran.
+ */
+function JuntaConChat({ preguntar }: { preguntar: number }) {
+  const live = useLiveMeeting();
+  const [panel, setPanel] = useState<"ayudas" | "chat">("ayudas");
+  const [cita, setCita] = useState<string | null>(null);
+  const [foco, setFoco] = useState(0);
+  const [salto, setSalto] = useState<{ ms: number; n: number } | null>(null);
+
+  const alChat = useCallback(() => {
+    setPanel("chat");
+    setFoco((n) => n + 1);
+  }, []);
+  useEffect(() => {
+    if (preguntar > 0) alChat();
+  }, [preguntar, alChat]);
+
+  const ui = useMemo(
+    () => ({
+      citar: (t: string) => {
+        setCita(t.slice(0, 600));
+        alChat();
+      },
+    }),
+    [alChat],
+  );
+  // Estable: si cambiara con cada línea, cada respuesta se volvería a pintar.
+  const segmentos = useRef(live.segments);
+  segmentos.current = live.segments;
+  const irA = useCallback(
+    (ms: number) => (segmentAt(segmentos.current, ms) ? () => setSalto((s) => ({ ms, n: (s?.n ?? 0) + 1 })) : null),
+    [],
+  );
+  const ayudas = live.suggestions.filter((s) => !live.dismissed.has(s.id)).length;
+
+  return (
+    <JuntaUiProvider value={ui}>
+      <div className="@container flex min-h-0 min-w-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 gap-4 max-lg:flex-col">
+          <LiveTranscript salto={salto} />
+          <div
+            className={`flex min-h-0 shrink-0 flex-col gap-2.5 border-line max-lg:border-t max-lg:pt-3 lg:w-[380px] lg:border-l lg:pl-4 @min-[1100px]:w-[430px] @min-[1360px]:w-auto @min-[1360px]:flex-row @min-[1360px]:gap-4 ${panel === "chat" ? "max-lg:h-[55%]" : "max-lg:h-[270px]"}`}
+          >
+            <Segmented
+              ariaLabel="Panel de la junta"
+              className="self-start @min-[1360px]:hidden"
+              value={panel}
+              onChange={setPanel}
+              options={[
+                { value: "ayudas", label: "Ayudas", ...(ayudas ? { count: ayudas } : {}) },
+                { value: "chat", label: "Preguntar", title: "⌘J" },
+              ]}
+            />
+            <LiveSuggestionsRail clase={`flex-1 @min-[1360px]:flex @min-[1360px]:w-[360px] @min-[1360px]:flex-none ${panel === "ayudas" ? "" : "hidden"}`} />
+            <section
+              aria-label="Preguntarle a la junta"
+              className={`min-h-0 min-w-0 flex-1 flex-col gap-2 @min-[1360px]:flex @min-[1360px]:w-[400px] @min-[1360px]:flex-none @min-[1360px]:border-l @min-[1360px]:border-line @min-[1360px]:pl-4 ${panel === "chat" ? "flex" : "hidden"}`}
+            >
+              <div className="hidden min-h-7 shrink-0 items-center justify-between gap-2 text-xs @min-[1360px]:flex">
+                <h3 className="font-medium text-text-dim">Preguntar</h3>
+                <span className="text-text-faint">Solo tú ves este chat</span>
+              </div>
+              <UltimaAyuda onAbrir={() => setPanel("ayudas")} clase="@min-[1360px]:hidden" />
+              <JuntaChat
+                mensajes={live.chat ?? []}
+                onPreguntar={live.askChat}
+                onDetener={live.stopChat}
+                rapidas={QUICK_LIVE}
+                vacio="Pregunta lo que quieras sobre lo que se ha dicho o sobre el proyecto. Los demás no ven este chat."
+                cita={cita}
+                onQuitarCita={() => setCita(null)}
+                irA={irA}
+                foco={foco}
+                bloqueado={live.phase === "stopping" ? "Cerrando la junta…" : null}
+              />
+            </section>
+          </div>
+        </div>
+      </div>
+    </JuntaUiProvider>
   );
 }
 

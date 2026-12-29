@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { chatModel, chatModelChoices, modelIdFor } from "../agent/models.js";
-import { AdjuntoInvalido, abrirAdjunto, adjuntosDelTurno, adjuntosDir, clasificar, guardarAdjunto, nombreSeguro, quitarAdjunto } from "./adjuntos.js";
+import { AdjuntoInvalido, abrirAdjunto, adjuntosDelTurno, adjuntosDir, clasificar, guardarAdjunto, medidas, nombreSeguro, quitarAdjunto, rutaAdjunto, traerArchivo, tramo } from "./adjuntos.js";
 import { scopeDenial } from "./scope.js";
+import { abrirTurno, mostrarArchivo } from "../conectores/imagenes.js";
 
 const home = mkdtempSync(join(tmpdir(), "hermes-adj-"));
 after(() => rmSync(home, { recursive: true }));
@@ -13,6 +14,37 @@ const txt = (s: string) => new TextEncoder().encode(s);
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 describe("adjuntos", () => {
+  it("trae un video sin leerlo entero y rechaza lo que no se puede mostrar", async () => {
+    const video = join(home, "clip.mp4");
+    writeFileSync(video, Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(100)]));
+    const v = await traerArchivo("f1", video, home);
+    assert.deepEqual([v.tipo, v.mime, v.bytes], ["video", "video/mp4", 112]);
+    assert.ok(existsSync((await rutaAdjunto("f1", v.id, home))!.ruta));
+    assert.equal(await rutaAdjunto("f2", v.id, home), null);
+    writeFileSync(join(home, "clave.txt"), "secreto");
+    await assert.rejects(traerArchivo("f1", join(home, "clave.txt"), home), /Solo se pueden mostrar/);
+    await assert.rejects(traerArchivo("f1", join(home, "nada.png"), home), /no existe/);
+    // Un agente no muestra lo que no puede leer.
+    const t = abrirTurno("f1", () => undefined);
+    assert.equal((await mostrarArchivo("f1", video, [join(home, "otra")], home)).error, true);
+    assert.equal((await mostrarArchivo("f1", video, [home], home)).error, false);
+    assert.equal(t.cerrar().length, 1);
+  });
+
+  it("sirve el tramo que pide el reproductor", () => {
+    assert.deepEqual(tramo("bytes=0-", 100), { desde: 0, hasta: 99 });
+    assert.deepEqual(tramo("bytes=10-19", 100), { desde: 10, hasta: 19 });
+    assert.deepEqual(tramo("bytes=90-500", 100), { desde: 90, hasta: 99 });
+    assert.deepEqual(tramo("bytes=-10", 100), { desde: 90, hasta: 99 });
+    for (const malo of ["bytes=100-", "bytes=5-2", "bytes=-", "x"]) assert.equal(tramo(malo, 100), null);
+  });
+
+  it("lee el tamaño de PNG y JPG", () => {
+    assert.deepEqual(medidas(PNG), { ancho: 1, alto: 1 });
+    assert.deepEqual(medidas(Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x01, 0x00, 0x02, 0x00, 1, 0, 0)), { ancho: 512, alto: 256 });
+    assert.equal(medidas(Uint8Array.of(0xff, 0xd8, 0xff, 0xe0)), null);
+  });
+
   it("mira el contenido, no la extensión", () => {
     assert.deepEqual(clasificar("foto.txt", PNG), { tipo: "imagen", mime: "image/png" });
     assert.deepEqual(clasificar("falsa.png", txt("hola")), { tipo: "documento", mime: "text/plain" });

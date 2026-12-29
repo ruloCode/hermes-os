@@ -14,6 +14,7 @@ import type {
   ProjectContext,
   ChatSessionSummary,
   ChatSessionDetail,
+  Adjunto,
   ChatToolStep,
   ClaudeSessionSummary,
   ClaudeSessionDetail,
@@ -34,6 +35,7 @@ import type {
   VocabEntry,
   Wallet,
 } from "@hermes/shared";
+import { desktopApp } from "./desktop";
 import { downloadText } from "./download";
 
 /**
@@ -62,6 +64,8 @@ const AGENT_URL_KEY = "hermes_agent_url";
 export function defaultHermesUrl(
   loc: { protocol: string; hostname: string } | null = typeof window === "undefined" ? null : window.location,
 ): string {
+  const viaApp = desktopApp()?.agentUrl;
+  if (viaApp) return viaApp;
   const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(DEFAULT_HERMES_URL);
   if (!loc || !isLocal || !loc.hostname || loc.hostname === "localhost" || loc.hostname === "127.0.0.1") {
     return DEFAULT_HERMES_URL;
@@ -104,8 +108,13 @@ function authHeaders(): Record<string, string> {
   return key ? { Authorization: `Bearer ${key}` } : {};
 }
 
+/** Esta página la sirve el Hermes del servidor: solo existen los agentes y la vista Nube (apps/agent/src/nube/modo.ts). */
+export const EN_NUBE = process.env.NEXT_PUBLIC_HERMES_NUBE === "on";
+
 /** fetch contra el agente activo con el Bearer inyectado (si hay key). */
 export function hermesFetch(path: string, init?: RequestInit): Promise<Response> {
+  // Lo que allá no existe ni se pregunta: con datos móviles cada consulta cuenta.
+  if (EN_NUBE && !/^\/(health|frentes|nube|usage|aparatos)(\/|\?|$)/.test(path)) return Promise.resolve(new Response('{"error":"Esto no está disponible en la nube."}', { status: 404 }));
   return fetch(`${getHermesUrl()}${path}`, {
     ...init,
     headers: { ...authHeaders(), ...(init?.headers as Record<string, string> | undefined) },
@@ -177,6 +186,8 @@ export async function streamChat(
     onSession?: (sdkSessionId: string) => void;
     /** Recibe cada paso agéntico (tool_use) del turno, en orden. */
     onTool?: (step: ChatToolStep) => void;
+    /** Recibe cada imagen que el agente crea en el turno. */
+    onImagen?: (a: Adjunto) => void;
     /** Conversación de un frente: el agente lleva su sesión, sus repos y su alcance. */
     front?: string;
     /** Ids de archivos ya subidos a ese frente. */
@@ -230,6 +241,8 @@ export async function streamChat(
       // Paso agéntico (tool_use) del turno — mismo sobre `hermes`.
       const tool = parsed?.hermes?.tool;
       if (tool && typeof tool.name === "string") opts?.onTool?.(tool as ChatToolStep);
+      const imagen = parsed?.hermes?.imagen;
+      if (imagen && typeof imagen.id === "string") opts?.onImagen?.(imagen as Adjunto);
       const delta = parsed?.choices?.[0]?.delta?.content;
       if (typeof delta === "string" && delta) onChunk(delta);
     } catch {

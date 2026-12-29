@@ -39,6 +39,7 @@ import {
   parseStrategic,
   TEAM_COACH_MODE,
   teamReviewMarkdown,
+  juntaSpeakerNamer,
   LensStreamer,
   toCue,
 } from "@hermes/shared";
@@ -79,6 +80,8 @@ import {
 } from "./live-copilot.js";
 import { getLiveSttProvider, type LiveSttConnection, type NormalizedTurn } from "./live-stt.js";
 import { clientsChanged, LiveClientSet, type LiveClientInfo } from "./live-clients.js";
+import { writeJuntaChat } from "./chat-store.js";
+import { buildChatPrompt, CHAT_MAX_PENDING, LiveChat, type AskResult } from "./live-chat.js";
 import { recordLiveOutcome } from "./live-index.js";
 import { isPlanLimitError, liveFailureMessage, recoverable } from "./live-recovery.js";
 import { ownerNamesFor } from "../frentes/store.js";
@@ -124,6 +127,9 @@ const SUGGEST_MAX_INTERVAL_MS = 45_000;
 const STRATEGIC_WINDOW_FLOOR_MS = 15_000;
 // RAG por corrida: si los embeddings tardan más que esto, la sugerencia sale sin él.
 const KNOWLEDGE_TIMEOUT_MS = 800;
+// El chat puede esperar un poco más que un soplo: lo pidió el dueño.
+const CHAT_KNOWLEDGE_TIMEOUT_MS = 1_500;
+const CHAT_TIMEOUT_MS = 90_000;
 const DEEP_ID_PREFIX = "deep-";
 const SUGGEST_TIMEOUT_MS = 30_000;
 const TRANSCRIPT_WINDOW_CHARS = 6_000;
@@ -206,6 +212,8 @@ interface LiveSession {
   deepEngine: FastEngine | null;
   /** "Dilo más claro" sobre tus intervenciones (null = clase, apagado o sin copiloto). */
   articulation: ArticulationCoach | null;
+  /** Chat del dueño con la junta (null = clase o copiloto apagado). */
+  chat: LiveChat | null;
   /** Segmentos finales que el motor estratégico ya vio (le va solo lo nuevo). */
   deepSeen: Set<string>;
   /** Epoch de la sesión del motor cuando se le mandó lo último (si cambia, va todo). */
@@ -302,6 +310,7 @@ export async function startLiveMeeting(input: {
     context: loadMeetingContext(project?.slug ?? input.project),
     deepEngine: null,
     articulation: null,
+    chat: null,
     deepSeen: new Set(),
     deepEpoch: -1,
     deepSeq: 0,
@@ -362,6 +371,7 @@ export async function startLiveMeeting(input: {
     () => broadcast(session, { type: "ping", ts: Date.now() }),
     HEARTBEAT_MS,
   );
+  initChat(session);
   // La capa rápida arranca en background (briefing + knowledge + warm-up del
   // proceso CLI): no retrasa el start y si falla la junta sigue como siempre.
   void initFastCopilot(session);
@@ -421,6 +431,15 @@ export function requestSuggestions(
   return { ok: true };
 }
 
+/** Pregunta del dueño a la junta. undefined = esa junta no existe o no tiene chat. */
+export function askLiveChat(id: string, text: string, quote?: string): AskResult | undefined {
+  return sessions.get(id)?.chat?.ask(text, quote);
+}
+
+export function stopLiveChat(id: string): boolean {
+  return sessions.get(id)?.chat?.stop() ?? false;
+}
+
 /** Marca qué hablante es el dueño (vacío = desmarcar). La capa rápida no le responde a él. */
 export function markSelf(id: string, speaker: string): LiveMeetingSnapshot | undefined {
   const s = sessions.get(id);
@@ -448,6 +467,7 @@ export async function stopLiveMeeting(id: string): Promise<LiveMeetingSnapshot |
   s.deepEngine = null;
   s.articulation?.destroy();
   s.articulation = null;
+  s.chat?.close(); // los mensajes se quedan: siguen en el acta
 
   // Drena el STT: Terminate flushea los Turns finales y la SpeakerRevision
   // retroactiva (mejora la diarización del .md gratis).
@@ -767,6 +787,65 @@ async function initFastCopilot(s: LiveSession): Promise<void> {
   } catch (err) {
     console.error("[copilot] init:", String(err).slice(0, 200));
   }
+}
+
+/**
+ * Chat del dueño (live-chat.ts). Existe desde el primer segundo; el motor llega
+ * cuando el contexto del proyecto está listo, y lo preguntado antes lo espera.
+ */
+function initChat(s: LiveSession): void {
+  if (env.COPILOT_PROVIDER === "off" || isClass(s)) return;
+  const engine = (async () => {
+    const [context, hits] = await Promise.all([
+      s.context,
+      searchKnowledge(`${s.title ?? ""} ${s.projectName ?? s.project}`.trim(), { project: s.project, limit: 5 }).catch(() => []),
+    ]);
+    if (s.status !== "live") return null;
+    return createFastEngine(
+      buildChatPrompt({
+        slug: s.project,
+        name: context.name ?? s.projectName,
+        contextBlocks: meetingContextBlocks(context, hits.length ? knowledgeToText(hits) : ""),
+        live: true,
+      }),
+      (ev) => s.chat?.onEngineEvent(ev),
+      {
+        feature: "meetings.chat",
+        meta: { project: s.project, ref: s.id },
+        interrupt: false,
+        maxQueue: CHAT_MAX_PENDING,
+        timeoutMs: CHAT_TIMEOUT_MS,
+        warmup: 'La junta acaba de empezar. Responde únicamente "OK".',
+        fakeAnswer: "Faltan las pruebas de carga y saber quién monitorea [00:01].\n\n- El módulo ya está en **staging** [00:04]\n- Nadie ha puesto fecha [59:59]",
+      },
+    );
+  })().catch((err) => {
+    console.error("[junta-chat] init:", String(err).slice(0, 200));
+    return null;
+  });
+  s.chat = new LiveChat({
+    engine,
+    startedAt: s.startedAt,
+    segments: () => s.segments,
+    nameOf: (label) => (label === s.selfSpeaker ? OWNER : juntaSpeakerNamer(s.segments, s.speakerNames)(label)),
+    knowledge: async (q) => {
+      const found = await Promise.race([
+        searchKnowledge(q, { project: s.project, limit: 4 }),
+        new Promise<[]>((resolve) => setTimeout(() => resolve([]), CHAT_KNOWLEDGE_TIMEOUT_MS).unref()),
+      ]);
+      return found.length ? knowledgeToText(found) : "";
+    },
+    emit: (ev) => {
+      broadcast(s, ev);
+      if (ev.type === "chat_message") void writeSnapshot(s);
+    },
+  });
+}
+
+/** El chat pasa de la junta a su acta. Si falla, el acta sale igual. */
+async function keepChat(meetingId: string, messages: LiveMeetingSnapshot["chat"]): Promise<void> {
+  if (!messages?.length) return;
+  await writeJuntaChat(meetingId, messages).catch((err) => console.error("[junta-chat] guardar:", String(err).slice(0, 160)));
 }
 
 /**
@@ -1461,6 +1540,7 @@ async function ingestSession(s: LiveSession): Promise<void> {
     s.status = "done";
     s.meetingId = meeting.id;
     s.title = meeting.title;
+    await keepChat(meeting.id, s.chat?.messages());
     // Antes del done: el teléfono que suba el archivo completo encuentra el acta.
     await recordLiveOutcome(s.id, {
       status: "done",
@@ -1557,6 +1637,7 @@ function cleanupSession(s: LiveSession, opts: { keepSnapshotFile: boolean }): vo
   s.deepEngine = null;
   s.articulation?.destroy();
   s.articulation = null;
+  s.chat?.close();
   s.stt?.destroy();
   s.stt = null;
   s.snapshotsDisabled = true; // ninguna escritura tardía resucita el dotfile
@@ -1745,6 +1826,7 @@ async function recoverPass(out: LiveRecoverResult): Promise<void> {
               client: snap.client ?? "web",
             });
             recoveredTitle = meeting.title;
+            await keepChat(meeting.id, snap.chat);
             await recordLiveOutcome(snap.id, {
               status: "done",
               meetingId: meeting.id,
@@ -1836,6 +1918,7 @@ function toSnapshot(s: LiveSession): LiveMeetingSnapshot {
     client: s.client,
     ...s.clients.summary(),
     autoHelp: s.autoHelp,
+    ...(s.chat ? { chat: s.chat.messages() } : {}),
   };
 }
 

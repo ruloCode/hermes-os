@@ -1,5 +1,6 @@
 // Tipos compartidos entre el agent server (apps/agent) y el dashboard (apps/web).
 
+import type { JuntaChatEvent, JuntaChatMessage } from "./junta-chat.js";
 import type { LensCue } from "./lens.js";
 
 export type MemoryType =
@@ -738,6 +739,8 @@ export interface LiveMeetingSnapshot {
   viewers?: number;
   /** Ayuda automática vigente (clase de inglés). */
   autoHelp?: AutoHelpMode;
+  /** Chat del dueño con la junta. Ausente = este agente (o este modo) no lo ofrece. */
+  chat?: JuntaChatMessage[];
 }
 
 /** Protocolo WS browser→agente (los frames binarios son audio PCM16LE 16kHz mono de ~100ms). */
@@ -789,7 +792,9 @@ export type LiveServerEvent =
   | { type: "clients"; audioClient?: LiveClientKind; viewers: number }
   // Lente (docs/lente-gafas.md): la misma sugerencia en formato de mirar.
   // Acompaña a cada `suggestion`/`suggestion_done`; quien no la pinta la ignora.
-  | { type: "cue"; cue: LensCue };
+  | { type: "cue"; cue: LensCue }
+  // Chat de la junta (junta-chat.ts): quien no lo pinta lo ignora.
+  | JuntaChatEvent;
 
 // ── Finanzas personales ────────────────────────────────────────────────
 // Registro de gastos/ingresos dictados por voz/chat, categorizados por el LLM.

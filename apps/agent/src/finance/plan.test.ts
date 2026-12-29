@@ -156,7 +156,7 @@ describe("transferencias entre cuentas propias", () => {
   });
 });
 
-import { FINANCE_TOOLS, financeGate } from "./guard.js";
+import { FINANCE_TOOLS, financeGate, origenDe, turnoDesde } from "./guard.js";
 
 describe("candado de finanzas desde el teléfono", () => {
   const h = (o: Record<string, string>) => (k: string) => o[k];
@@ -169,6 +169,19 @@ describe("candado de finanzas desde el teléfono", () => {
   });
   it("teléfono con Finanzas desbloqueada: todo igual que siempre", () => {
     assert.equal(financeGate(h({ "X-Hermes-Client": "phone", "X-Hermes-Finance": "unlocked" })).locked, false);
+  });
+  it("el origen se guarda con el mensaje y decide el turno cuando le toca", () => {
+    const de = (o: Record<string, string>) => turnoDesde(origenDe(h(o)));
+    assert.deepEqual(de({}), { client: "web", disallowedTools: [], nota: null });
+    // La marca de Finanzas sin decir que es el teléfono no abre ni cierra nada.
+    assert.equal(origenDe(h({ "X-Hermes-Finance": "unlocked" })), undefined);
+    const cerrado = de({ "X-Hermes-Client": "phone" });
+    assert.equal(cerrado.client, "phone");
+    assert.deepEqual(cerrado.disallowedTools, FINANCE_TOOLS);
+    assert.match(cerrado.nota ?? "", /TELÉFONO[^]*huella/);
+    const abierto = de({ "X-Hermes-Client": "phone", "X-Hermes-Finance": "unlocked" });
+    assert.deepEqual(abierto.disallowedTools, []);
+    assert.doesNotMatch(abierto.nota ?? "", /BLOQUEADA/);
   });
   it("desde la Mac no cambia nada", () => {
     const g = financeGate(h({}));

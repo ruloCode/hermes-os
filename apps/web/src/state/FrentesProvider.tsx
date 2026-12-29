@@ -6,23 +6,12 @@
 // pantalla no corta una respuesta a medias.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { Adjunto, ChatToolStep, FrenteMessage, FrenteResumen, FrenteSpec } from "@hermes/shared";
-import { borrarAdjunto, getFrentes, getMessages, getSpecs, subirAdjunto } from "@/lib/frentes-api";
-import { streamChat } from "@/lib/hermes";
+import { TURNO_VACIO, aplicarEvento, respondiendo, type Adjunto, type EstadoTurno, type EventoTurno, type FrenteMessage, type FrenteResumen, type FrenteSpec, type TurnoVivo } from "@hermes/shared";
+import { adelantarEnCola, borrarAdjunto, detenerTurno, enviarMensaje, getFrentes, getMessages, getSpecs, quitarDeCola, reintentarTurno, seguirCola, subirAdjunto, urlTurnos, type AvisoTurno } from "@/lib/frentes-api";
+import { uuid } from "@/lib/hermes";
 import { useWorkspace } from "./WorkspaceContext";
 
 export type FrentePanel = { view: "chat" } | { view: "ficha" } | { view: "specs"; id?: string };
-
-/** El turno que se está respondiendo (todavía no está en lo guardado). */
-export interface Turno {
-  pregunta: string;
-  adjuntos: Adjunto[];
-  respuesta: string;
-  pasos: ChatToolStep[];
-  ts: string;
-  error?: string;
-  terminado: boolean;
-}
 
 /** Un archivo que todavía no se envía. Se sube al agregarlo, no al enviar. */
 export interface AdjuntoLocal {
@@ -44,13 +33,26 @@ interface Frentes {
   setPanel: (p: FrentePanel) => void;
   /** null = todavía cargando. */
   messages: FrenteMessage[] | null;
-  turno: Turno | null;
+  /** Lo que responde el agente abierto y lo que espera detrás. */
+  turno: TurnoVivo | null;
+  cola: EstadoTurno["cola"];
+  /** El de todos los agentes, para la barra. */
+  turnos: Record<string, EstadoTurno>;
   /** Specs del agente abierto y las juntas que ya se convirtieron. */
   specs: FrenteSpec[];
   juntasHechas: string[];
-  /** Envía el texto con los adjuntos listos (o los de `repetir`). false = hay una respuesta en curso o algo subiendo. */
-  send: (text: string, to?: string, repetir?: Adjunto[]) => boolean;
+  /** Envía el texto con los adjuntos listos; si está ocupado, queda en cola. false = no hay nada que enviar o algo sigue subiendo. */
+  /** `con` = archivos que ya están en la conversación (editar una imagen); no toca la bandeja. */
+  send: (text: string, to?: string, con?: Adjunto[]) => boolean;
+  /** Por qué no salió el último mensaje de cada agente. */
+  fallos: Record<string, string>;
   stop: () => void;
+  reintentar: () => void;
+  seguir: () => void;
+  adelantar: (mid: string) => void;
+  quitar: (mid: string) => void;
+  /** Lo saca de la cola y lo devuelve al campo de texto. */
+  corregir: (mid: string) => void;
   refresh: () => void;
   borradores: Record<string, string>;
   setBorrador: (id: string, text: string) => void;
@@ -62,9 +64,21 @@ interface Frentes {
   setModelo: (frente: string, modelo: string | null) => void;
 }
 
+const SIN_COLA: EstadoTurno["cola"] = [];
+
+/** Solo si no estás mirando y ya diste el permiso: Hermes no lo pide por su cuenta. */
+function avisar(nombre: string | undefined, texto: string): void {
+  if (!nombre || document.visibilityState === "visible" || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const n = new Notification(`${nombre} terminó`, { body: texto.replace(/[*_`#>]/g, "").slice(0, 140) });
+  n.onclick = () => window.focus();
+}
+
 const Ctx = createContext<Frentes | null>(null);
 const ACTIVE_KEY = "hermes_frente";
 const MODELOS_KEY = "hermes_modelos";
+const BORRADORES_KEY = "hermes_borradores";
+/** Los trozos de texto se juntan y se pintan a este ritmo. */
+const CUADRO_MS = 40;
 /** Igual que ADJUNTOS_POR_MENSAJE en el agente. */
 const MAX_ADJUNTOS = 10;
 const POLL_MS = 15_000;
@@ -77,11 +91,12 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
   const [panel, setPanel] = useState<FrentePanel>({ view: "chat" });
   const [byId, setById] = useState<Record<string, FrenteMessage[]>>({});
   const [specsDe, setSpecsDe] = useState<Record<string, { specs: FrenteSpec[]; juntas: string[] }>>({});
-  const [turnos, setTurnos] = useState<Record<string, Turno>>({});
+  const [turnos, setTurnos] = useState<Record<string, EstadoTurno>>({});
+  const [fallos, setFallos] = useState<Record<string, string>>({});
+  const [visible, setVisible] = useState(true);
   const [borradores, setBorradores] = useState<Record<string, string>>({});
   const [adjuntos, setAdjuntos] = useState<Record<string, AdjuntoLocal[]>>({});
   const [modelos, setModelos] = useState<Record<string, string>>({});
-  const aborts = useRef(new Map<string, AbortController>());
   const active = list.find((f) => f.id === activeId) ?? list[0] ?? null;
   const id = active?.id ?? null;
   const idRef = useRef(id);
@@ -91,6 +106,7 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
     try {
       setActiveId(localStorage.getItem(ACTIVE_KEY));
       setModelos(JSON.parse(localStorage.getItem(MODELOS_KEY) ?? "{}") as Record<string, string>);
+      setBorradores(JSON.parse(localStorage.getItem(BORRADORES_KEY) ?? "{}") as Record<string, string>);
     } catch {
       /* sin storage */
     }
@@ -131,6 +147,76 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (id) void loadMessages(id);
   }, [id, loadMessages]);
+
+  // ── Turnos: corren en el agente; aquí se siguen ─────────────────────────
+  const turnosRef = useRef(turnos);
+  const listRef = useRef(list);
+  listRef.current = list;
+  const algoCorre = Object.values(turnos).some(respondiendo);
+  useEffect(() => {
+    const ver = () => setVisible(document.visibilityState === "visible");
+    ver();
+    document.addEventListener("visibilitychange", ver);
+    return () => document.removeEventListener("visibilitychange", ver);
+  }, []);
+  // Escondida y sin nada en marcha se cierra: el navegador admite pocas conexiones a la vez.
+  const oyendo = visible || algoCorre;
+  useEffect(() => {
+    if (!oyendo) return;
+    let es: EventSource | null = null;
+    let otra: ReturnType<typeof setTimeout> | undefined;
+    let cuadro: ReturnType<typeof setTimeout> | undefined;
+    let porPintar: { frente: string; ev: EventoTurno }[] = [];
+    const poner = (t: Record<string, EstadoTurno>) => setTurnos((turnosRef.current = t));
+    const pintar = () => {
+      cuadro = undefined;
+      const lote = porPintar;
+      porPintar = [];
+      const next = { ...turnosRef.current };
+      for (const { frente, ev } of lote) {
+        const antes = next[frente] ?? TURNO_VACIO;
+        next[frente] = aplicarEvento(antes, ev);
+        if (ev.k === "fin" && antes.turno?.id === ev.id) {
+          // Pasa a la conversación en el mismo cuadro; enseguida llega la copia guardada.
+          const t = antes.turno;
+          const base = { ts: new Date().toISOString() };
+          const suya: FrenteMessage[] = [
+            { ...base, id: `${t.id}-p`, role: "user", content: t.texto, adjuntos: t.adjuntos },
+            { ...base, id: `${t.id}-r`, role: "assistant", content: t.respuesta, adjuntos: t.imagenes, proceso: t.proceso, segundos: ev.segundos, detenido: ev.detenido },
+          ];
+          setById((m) => (m[frente] ? { ...m, [frente]: [...m[frente], ...suya] } : m));
+          void loadMessages(frente);
+          if (!ev.detenido) avisar(listRef.current.find((x) => x.id === frente)?.nombre, t.respuesta);
+        }
+      }
+      poner(next);
+    };
+    const abrir = () => {
+      es = new EventSource(urlTurnos());
+      es.onmessage = (e) => {
+        const a = JSON.parse(e.data as string) as AvisoTurno;
+        if ("todos" in a) {
+          porPintar = [];
+          // Lo que terminó mientras no se oía ya está guardado.
+          if (idRef.current) void loadMessages(idRef.current);
+          poner(a.todos);
+        } else if ("ev" in a) {
+          porPintar.push(a);
+          cuadro ??= setTimeout(pintar, CUADRO_MS);
+        }
+      };
+      es.onerror = () => {
+        // Un corte lo reintenta el navegador solo; un rechazo lo deja cerrado.
+        if (es?.readyState === EventSource.CLOSED) otra = setTimeout(abrir, 3_000);
+      };
+    };
+    abrir();
+    return () => {
+      es?.close();
+      clearTimeout(otra);
+      if (cuadro) (clearTimeout(cuadro), pintar());
+    };
+  }, [oyendo, loadMessages]);
 
   const { showPanel } = ws;
   const open = (next: string, p: FrentePanel = { view: "chat" }) => {
@@ -198,52 +284,53 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const send = (text: string, to?: string, repetir?: Adjunto[]) => {
-    const content = text.trim();
+  const setBorrador = (frente: string, text: string) =>
+    setBorradores((b) => {
+      const next = { ...b, [frente]: text };
+      if (!text) delete next[frente];
+      try {
+        localStorage.setItem(BORRADORES_KEY, JSON.stringify(next));
+      } catch {
+        /* vale solo para esta vez */
+      }
+      return next;
+    });
+  const borradoresRef = useRef(borradores);
+  borradoresRef.current = borradores;
+
+  /** Un mensaje que no salió, o que se quiere corregir, vuelve al campo sin pisar lo escrito. */
+  const devolver = (frente: string, texto: string, archivos: Adjunto[]) => {
+    setBorrador(frente, [texto, borradoresRef.current[frente]].filter(Boolean).join("\n\n"));
+    if (archivos.length) cambiarAdjuntos(frente, (l) => [...archivos.map((a): AdjuntoLocal => ({ key: a.id, nombre: a.nombre, estado: "listo", subido: a })), ...l]);
+  };
+
+  const send = (text: string, to?: string, con?: Adjunto[]) => {
+    const texto = text.trim();
     const frente = to ?? id;
-    if (!frente || aborts.current.has(frente)) return false;
-    const bandeja = repetir ? [] : (adjuntos[frente] ?? []);
+    if (!frente) return false;
+    const bandeja = adjuntos[frente] ?? [];
     if (bandeja.some((a) => a.estado === "subiendo")) return false;
-    const van = repetir ?? bandeja.flatMap((a) => (a.subido ? [a.subido] : []));
-    if (!content && !van.length) return false;
+    const van = [...(con ?? []), ...bandeja.flatMap((a) => (a.subido ? [a.subido] : []))];
+    if (!texto && !van.length) return false;
     // Los que fallaron se quedan en la bandeja: no salieron y hay que verlo.
-    if (van.length && !repetir) {
+    if (bandeja.length) {
       for (const a of bandeja) if (a.subido && a.preview) URL.revokeObjectURL(a.preview);
       cambiarAdjuntos(frente, (l) => l.filter((a) => !a.subido));
     }
-    const abort = new AbortController();
-    aborts.current.set(frente, abort);
-    const patch = (fn: (t: Turno) => Turno) => setTurnos((all) => (all[frente] ? { ...all, [frente]: fn(all[frente]) } : all));
-    setTurnos((all) => ({ ...all, [frente]: { pregunta: content, adjuntos: van, respuesta: "", pasos: [], ts: new Date().toISOString(), terminado: false } }));
-    void (async () => {
-      let failed = false;
-      try {
-        await streamChat([{ role: "user", content }], (d) => patch((t) => ({ ...t, respuesta: t.respuesta + d })), {
-          front: frente,
-          adjuntos: van.map((a) => a.id),
-          modelo: modelos[frente],
-          signal: abort.signal,
-          onTool: (step) => patch((t) => ({ ...t, pasos: [...t.pasos, step] })),
-        });
-      } catch (err) {
-        if (!abort.signal.aborted) {
-          failed = true;
-          patch((t) => ({ ...t, error: err instanceof Error ? err.message : String(err), terminado: true }));
-        }
-      }
-      aborts.current.delete(frente);
-      if (failed) return;
-      patch((t) => ({ ...t, terminado: true }));
-      // El turno local se retira cuando lo guardado ya lo trae.
-      await new Promise((r) => setTimeout(r, 400));
-      if ((await loadMessages(frente)) && !aborts.current.has(frente)) {
-        setTurnos((all) => {
-          const { [frente]: _done, ...rest } = all;
-          return rest;
-        });
-      }
-    })();
+    const fallo = (motivo: string | null) => setFallos(({ [frente]: _antes, ...resto }) => (motivo ? { ...resto, [frente]: motivo } : resto));
+    fallo(null);
+    void enviarMensaje(frente, { id: uuid(), texto, adjuntos: van.map((a) => a.id), modelo: modelos[frente] }).then((motivo) => {
+      if (!motivo) return;
+      fallo(motivo);
+      devolver(frente, texto, van);
+    });
     return true;
+  };
+
+  const corregir = async (mid: string) => {
+    if (!id) return;
+    const m = await quitarDeCola(id, mid);
+    if (m) devolver(id, m.texto, m.adjuntos);
   };
 
   const value = useMemo<Frentes>(
@@ -255,14 +342,22 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
       panel,
       setPanel,
       messages: id ? (byId[id] ?? null) : null,
-      turno: id ? (turnos[id] ?? null) : null,
+      turno: (id && turnos[id]?.turno) || null,
+      cola: (id && turnos[id]?.cola) || SIN_COLA,
+      turnos,
       specs: (id && specsDe[id]?.specs) || [],
       juntasHechas: (id && specsDe[id]?.juntas) || [],
       send,
-      stop: () => id && aborts.current.get(id)?.abort(),
+      fallos,
+      stop: () => id && void detenerTurno(id),
+      reintentar: () => id && void reintentarTurno(id),
+      seguir: () => id && void seguirCola(id),
+      adelantar: (mid) => id && void adelantarEnCola(id, mid),
+      quitar: (mid) => id && void quitarDeCola(id, mid),
+      corregir: (mid) => void corregir(mid),
       refresh,
       borradores,
-      setBorrador: (fid, text) => setBorradores((b) => ({ ...b, [fid]: text })),
+      setBorrador,
       adjuntos,
       adjuntar,
       quitarAdjunto,
@@ -270,7 +365,7 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
       setModelo,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, loaded, active, panel, byId, specsDe, turnos, borradores, adjuntos, modelos, id, refresh, showPanel],
+    [list, loaded, active, panel, byId, specsDe, turnos, fallos, borradores, adjuntos, modelos, id, refresh, showPanel],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
