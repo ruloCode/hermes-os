@@ -1,0 +1,21 @@
+{
+  "name": "@hermes/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "compile": "tsc",
+    "start": "tsc && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings --test --test-timeout=10000 'src/**/*.test.ts'",
+    "app": "tsc && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@types/node": "^24.9.0",
+    "electron": "45.8.2",
+    "typescript": "^5.9.3"
+  }
+}

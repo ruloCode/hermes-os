@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Hermes</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fff; --text:#18181b; --dim:#5f6068; --line:#d9d9de; --btn:#5b5bd6; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#131417; --text:#ededef; --dim:#a0a1a9; --line:#34353b; } }
+  * { box-sizing: border-box; }
+  body { margin:0; height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--text); font:15px/1.5 -apple-system, sans-serif; }
+  header { position:fixed; inset:0 0 auto; height:44px; -webkit-app-region:drag; }
+  main { width:min(420px, 88vw); }
+  h1 { font-size:22px; line-height:1.25; margin:0 0 8px; }
+  p { margin:0 0 20px; color:var(--dim); }
+  label { display:block; font-weight:500; margin-bottom:6px; }
+  form div { display:flex; gap:8px; }
+  input { flex:1; min-width:0; height:40px; padding:0 12px; border:1px solid var(--line); border-radius:8px; background:transparent; color:inherit; font:inherit; }
+  button { height:40px; padding:0 16px; border:0; border-radius:8px; background:var(--btn); color:#fff; font:inherit; font-weight:500; }
+  button:disabled { opacity:.6; }
+  :focus-visible { outline:2px solid var(--btn); outline-offset:2px; }
+  #msg { margin:12px 0 0; min-height:1.5em; }
+</style>
+</head>
+<body>
+<header></header>
+<main>
+  <h1 id="title">Buscando tu Hermes…</h1>
+  <p id="hint">Se conecta solo en cuanto responda.</p>
+  <form id="form" hidden>
+    <label for="address">Dirección de la Mac central</label>
+    <div>
+      <input id="address" autocomplete="off" spellcheck="false" placeholder="mi-mini.local o 192.168.1.20">
+      <button id="go">Conectar</button>
+    </div>
+  </form>
+  <p id="msg" role="status"></p>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const app = window.hermesDesktop;
+  const open = () => location.reload();
+  async function poll() {
+    const s = await app.status();
+    if (s.connected) return open();
+    if (s.searched) {
+      $("form").hidden = false;
+      $("title").textContent = s.known ? "Tu Mac central no responde" : "Conecta tu Mac central";
+      $("hint").textContent = s.known
+        ? "Revisa que esté encendida y que estés en su misma red o en Tailscale. Se conecta solo en cuanto responda."
+        : "Escribe el nombre o la IP de la Mac donde corre Hermes. Se hace una sola vez.";
+    }
+    setTimeout(poll, 2000);
+  }
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("go").disabled = true;
+    $("msg").textContent = "Conectando…";
+    const r = await app.connect($("address").value);
+    $("go").disabled = false;
+    if (r.ok) open();
+    else $("msg").textContent = r.error;
+  });
+  poll();
+</script>
+</body>
+</html>
