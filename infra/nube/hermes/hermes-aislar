@@ -1,0 +1,11 @@
+#!/bin/bash
+# Ningún contenedor llega a la identidad de Azure, a la red interna, a la red privada de Tailscale ni a este servidor.
+set -e
+for d in 169.254.0.0/16 168.63.129.16/32 10.0.0.0/8 100.64.0.0/10; do
+  iptables -C DOCKER-USER -d "$d" -j REJECT 2>/dev/null || iptables -I DOCKER-USER -d "$d" -j REJECT
+done
+for i in docker0 hermes0; do
+  iptables -C INPUT -i $i -j REJECT 2>/dev/null || iptables -I INPUT -i $i -j REJECT
+  # Las respuestas a lo que pidió este servidor sí vuelven (así entra la web).
+  iptables -C INPUT -i $i -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null || iptables -I INPUT -i $i -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+done

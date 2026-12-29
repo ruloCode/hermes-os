@@ -1,0 +1,36 @@
+#!/bin/bash
+# Uso: sudo hermes-tarea dueño/repo "qué hay que hacer"
+set -euo pipefail
+repo=${1:?falta dueño/repo}; pedido=${2:?falta el pedido}
+[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "repo inválido"; exit 2; }
+grep -qxF "$repo" /etc/hermes/repos || { echo "$repo no está en /etc/hermes/repos"; exit 2; }
+id=${TAREA_ID:-$(date -u +%Y%m%d-%H%M%S)-${repo##*/}}
+[[ $id =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "id inválido"; exit 2; }
+dir=/srv/hermes/tareas/$id
+install -d -m 700 "$dir"; install -d -o 1000 -g 1000 "$dir/repo" "$dir/salida"
+
+# La clave se lee de Key Vault con la identidad de la máquina y se borra con el contenedor.
+boveda=$(cat /etc/hermes/boveda)
+acceso=$(curl -sf -H Metadata:true 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net' | jq -r .access_token)
+clave=$(curl -s -H @- "https://$boveda.vault.azure.net/secrets/claude-oauth?api-version=7.4" <<<"Authorization: Bearer $acceso" | jq -r '.value // empty')
+[ -n "$clave" ] || { echo "Falta la clave de Claude en Key Vault"; exit 3; }
+export CLAUDE_CODE_OAUTH_TOKEN=$clave PEDIDO=$pedido
+
+limites=(--rm --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --memory "${MEMORIA:-4g}" --cpus 3 --cpu-shares 512 --pids-limit 1024)
+# Un repo privado se clona con un permiso de lectura de una hora que Claude nunca ve: va en este contenedor, no en el suyo.
+permiso=$(hermes-github cabecera "$repo" || true); con=()
+if [[ $permiso == AUTHORIZATION:* ]]; then
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=$permiso
+  con=(-e GIT_CONFIG_COUNT -e GIT_CONFIG_KEY_0 -e GIT_CONFIG_VALUE_0)
+fi
+docker run "${limites[@]}" "${con[@]}" -v "$dir/repo:/repo" hermes-tarea \
+  git clone -q --depth 1 ${RAMA:+--branch "$RAMA"} "https://github.com/$repo.git" /repo
+unset permiso GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+estado=0
+timeout "${LIMITE:-45m}" docker run --name "tarea-$id" "${limites[@]}" \
+  -e CLAUDE_CODE_OAUTH_TOKEN -e PEDIDO -e MODELO -e MAX_TURNOS \
+  -v "$dir/repo:/repo" -v "$dir/salida:/salida" hermes-tarea || estado=$?
+docker rm -f "tarea-$id" >/dev/null 2>&1 || true
+rm -rf "$dir/repo"
+echo "$dir/salida"; cat "$dir/salida/resultado.json" 2>/dev/null || echo "sin resultado (código $estado)"
+exit $estado

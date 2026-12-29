@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Hermes en la nube</title>
+<meta name="claude:search" content="Diagrama de cómo funciona Hermes en un servidor propio en Azure: quién pide, dónde se ejecuta cada tarea, dónde viven las claves y qué falta construir. Incluye los pasos de una tarea y qué examen de Azure practica cada pieza. Diagrama de arquitectura en blanco, negro y menta.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#f4fff9);--soft:light-dark(#555,#a9b8b0);--line:light-dark(#d4d4d4,#333);--mint:#b8f5d0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1160px;margin-inline:auto}
+h1,h2,h3,b.n{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.08;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,50px);margin:0 auto 12px}h2{font-size:clamp(24px,3vw,32px);margin:0 auto 20px}h3{font-size:18px;margin:0 0 4px}
+p{margin:0;max-width:68ch}section>p{margin-inline:auto;max-width:1160px}
+.m{background:var(--mint);color:#000}
+.scroll{overflow-x:auto}figure{margin:24px auto 0}svg{display:block;width:100%;min-width:820px;height:auto}
+svg text{font:600 15px Inter,sans-serif;fill:currentColor}svg .s{font-weight:400;font-size:13px}svg .l{font-weight:400;font-size:13px;fill:currentColor}
+figcaption{margin-top:14px;color:var(--soft);max-width:75ch}
+ol{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:24px 36px;margin-block:0;counter-reset:p}
+li{border-top:2px solid currentColor;padding-top:12px}
+table{width:100%;border-collapse:collapse}th,td{text-align:start;vertical-align:top;padding:12px 16px 12px 0;border-bottom:1px solid var(--line)}th{font-weight:600}
+@media(max-width:600px){thead{display:none}tr{display:block;padding-block:12px;border-bottom:1px solid var(--line)}td{display:block;border:0;padding:2px 0}td:first-child{font-weight:600}}
+</style></head><body>
+<section>
+<h1>Pides un cambio y la nube lo hace, con tus computadores apagados</h1>
+<p>Cada tarea corre en un contenedor desechable, dentro de un servidor tuyo en Azure que no acepta conexiones de internet.</p>
+<figure><div class="scroll"><svg viewBox="0 0 1010 570" role="img" aria-label="El dueño pide un cambio; el ejecutor del servidor crea un contenedor que clona el repo de GitHub, trabaja con Claude y entrega los cambios. La clave sale de Key Vault.">
+<defs><marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="1.5">
+<rect x="320" y="30" width="420" height="370" rx="14" stroke-width="2.5"/>
+<rect x="20" y="105" width="165" height="90" rx="8"/><rect x="345" y="280" width="165" height="80" rx="8"/>
+<rect x="830" y="60" width="165" height="80" rx="8"/><rect x="830" y="205" width="165" height="80" rx="8"/><rect x="345" y="470" width="165" height="80" rx="8"/>
+<g stroke-dasharray="6 5"><rect x="345" y="110" width="165" height="80" rx="8"/><rect x="20" y="300" width="165" height="80" rx="8"/><rect x="105" y="470" width="165" height="80" rx="8"/><rect x="830" y="330" width="165" height="80" rx="8"/>
+<path d="M185 150H343" marker-end="url(#f)"/><path d="M427 190V278" marker-end="url(#f)"/><path d="M345 165H275V340H187" marker-end="url(#f)"/><path d="M345 180H298V510H272" marker-end="url(#f)"/><path d="M720 220H785V125H828" marker-end="url(#f)"/><path d="M720 275H775V370H828" marker-end="url(#f)"/></g>
+<path d="M510 320H637V297" marker-end="url(#f)"/><path d="M830 90H637V193" marker-end="url(#f)"/><path d="M720 245H828" marker-end="url(#f)" marker-start="url(#f)"/><path d="M427 470V362" marker-end="url(#f)"/></g>
+<rect x="555" y="195" width="165" height="100" rx="8" fill="#b8f5d0"/>
+<g text-anchor="middle">
+<text x="102" y="146">Tú</text><text x="102" y="167" class="s">teléfono o web</text>
+<text x="427" y="146">Hermes</text><text x="427" y="167" class="s">conversa y organiza</text>
+<text x="427" y="316">Ejecutor</text><text x="427" y="337" class="s">pone límites y vigila</text>
+<g style="color:#000"><text x="637" y="232">Contenedor</text><text x="637" y="253" class="s">uno por tarea</text><text x="637" y="272" class="s">SDK de Claude</text></g>
+<text x="912" y="96">GitHub</text><text x="912" y="117" class="s">tus repos</text>
+<text x="912" y="241">Claude</text><text x="912" y="262" class="s">tu suscripción</text>
+<text x="912" y="366">Otros modelos</text><text x="912" y="387" class="s">si se acaba el cupo</text>
+<text x="427" y="506">Key Vault</text><text x="427" y="527" class="s">claves cifradas</text>
+<text x="102" y="336">Tus Macs</text><text x="102" y="357" class="s">luces, TV y apps</text>
+<text x="187" y="506">PostgreSQL</text><text x="187" y="527" class="s">reemplaza Supabase</text>
+<text x="252" y="140" class="l">pides y apruebas</text><text x="690" y="82" class="l">clona el código</text><text x="775" y="237" class="l">trabaja</text></g>
+<text x="340" y="60">Servidor en Azure</text><text x="340" y="80" class="s">2 núcleos, 8 GB, sin entradas</text>
+<text x="436" y="238" class="l">lanza la tarea</text><text x="522" y="340" class="l">crea y destruye</text><text x="436" y="430" class="l">clave de Claude</text><text x="792" y="172" class="l">rama</text>
+</svg></div><figcaption>Línea continua: montado en la prueba. Línea punteada: falta construirlo. Hoy Hermes sigue en la Mac mini y manda el pedido por un buzón privado; los cambios quedan guardados en la nube y todavía no se suben a GitHub.</figcaption></figure>
+</section>
+<section class="m">
+<h2>Qué pasa en cada tarea</h2>
+<ol>
+<li><h3>Revisa el permiso</h3>Solo acepta repos de una lista. Hoy son dos: Hermes y RuloCode.</li>
+<li><h3>Toma la clave</h3>El servidor la lee de Key Vault con su propia identidad. Se borra junto con el contenedor.</li>
+<li><h3>Abre un contenedor</h3>Tiene topes de memoria y tiempo, no puede ser administrador y no llega a la red interna de Azure.</li>
+<li><h3>Claude trabaja</h3>Clona el repo, cambia el código y corre las pruebas.</li>
+<li><h3>Entrega</h3>Quedan un resumen y los cambios. El contenedor no tiene permiso para subir nada a GitHub.</li>
+<li><h3>Se destruye</h3>Se borran el contenedor y el clon. Solo queda el resultado para que lo revises.</li>
+</ol>
+</section>
+<section>
+<h2>Cada pieza de Hermes también es estudio para un examen</h2>
+<table><thead><tr><th>Lo que construimos</th><th>Lo que practicas</th><th>Examen</th></tr></thead><tbody>
+<tr><td>Servidor, red cerrada y permisos</td><td>Máquinas, redes, identidades y roles</td><td>AZ-104</td></tr>
+<tr><td>Contenedores por tarea</td><td>Imágenes, Container Registry y Container Apps</td><td>AI-200</td></tr>
+<tr><td>Claves en Key Vault</td><td>Lectura y rotación de secretos</td><td>AI-200</td></tr>
+<tr><td>Pasar Supabase a PostgreSQL</td><td>Esquemas, índices y búsqueda con pgvector</td><td>AI-200</td></tr>
+<tr><td>Registro y alertas</td><td>OpenTelemetry y consultas KQL</td><td>AI-200 y AZ-104</td></tr>
+<tr><td>Agentes con respuestas citadas</td><td>Agentes, búsqueda y elección de modelos en Foundry</td><td>AI-103</td></tr>
+</tbody></table>
+</section>
+<section class="m">
+<h2>Límites de la prueba</h2>
+<ol>
+<li><h3>Dura hasta 30 días</h3>O hasta gastar el crédito gratis. Con el límite de gasto activo, Azure apaga todo en vez de cobrar.</li>
+<li><h3>Usa el cupo de tu plan de Claude</h3>Si se agota, las tareas fallan hasta que vuelva. El modelo de respaldo aún no existe.</li>
+<li><h3>Solo ve lo que está en GitHub</h3>Los cambios sin subir de tus computadores no llegan al servidor.</li>
+<li><h3>La clave de Claude entra al contenedor</h3>El agente la necesita para trabajar. Por eso solo se aceptan repos de confianza.</li>
+</ol>
+</section>
+</body></html>

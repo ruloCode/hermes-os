@@ -1,0 +1,24 @@
+#!/bin/bash
+# Arranca Hermes en el servidor: el agente y la web, en su propia red. Lo corre hermes-os.service.
+set -euo pipefail
+cd /srv/hermes/os
+docker rm -f hermes-agente hermes-web >/dev/null 2>&1 || true
+docker network inspect hermes >/dev/null 2>&1 || docker network create -o com.docker.network.bridge.name=hermes0 hermes >/dev/null
+/usr/local/bin/hermes-aislar
+
+# Las claves van en memoria (/run), nunca al disco ni a la configuración del contenedor.
+boveda=$(cat /etc/hermes/boveda)
+acceso=$(curl -sf --retry 5 -H Metadata:true 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net' | jq -r .access_token)
+install -d -m 700 -o 1000 -g 1000 /run/hermes
+(umask 077; curl -s --retry 5 -H @- "https://$boveda.vault.azure.net/secrets/claude-oauth?api-version=7.4" <<<"Authorization: Bearer $acceso" | jq -r '.value // empty' > /run/hermes/claude)
+[ -s /run/hermes/claude ] || { echo "Falta la clave de Claude en Key Vault"; exit 3; }
+install -m 400 -o 1000 -g 1000 /etc/hermes/os-llave /run/hermes/llave
+chown 1000:1000 /run/hermes/claude
+
+comun=(-d --restart unless-stopped --network hermes --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 512)
+docker run "${comun[@]}" --name hermes-agente --init --memory 2g -p 127.0.0.1:8650:8650 --env-file /etc/hermes/os.env \
+  -v /srv/hermes/os/datos:/datos -v /srv/hermes/os/buzon/entra:/buzon/entra -v /srv/hermes/os/buzon/sale:/buzon/sale:ro -v /run/hermes:/run/hermes:ro \
+  hermes-os sh -c 'export CLAUDE_CODE_OAUTH_TOKEN="$(cat /run/hermes/claude)" HERMES_API_KEY="$(cat /run/hermes/llave)"; cd apps/agent && exec node --import tsx src/index.ts' >/dev/null
+docker run "${comun[@]}" --name hermes-web --init --memory 768m -p 127.0.0.1:31415:31415 \
+  hermes-os sh -c 'cd apps/web && exec node node_modules/next/dist/bin/next start -p 31415' >/dev/null
+docker image prune -f >/dev/null

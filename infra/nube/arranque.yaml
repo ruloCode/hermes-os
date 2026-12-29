@@ -1,0 +1,26 @@
+#cloud-config
+package_update: true
+packages: [docker.io, git, jq, unattended-upgrades]
+write_files:
+  # DNS público: la dirección interna de Azure queda bloqueada para los contenedores.
+  - path: /etc/docker/daemon.json
+    content: '{"dns": ["1.1.1.1", "8.8.8.8"], "log-opts": {"max-size": "10m", "max-file": "3"}}'
+  # Un contenedor de tarea no puede pedirle a Azure la identidad de la máquina.
+  - path: /etc/systemd/system/aislar-tareas.service
+    content: |
+      [Unit]
+      After=docker.service
+      Requires=docker.service
+      PartOf=docker.service
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/sh -c 'for d in 169.254.0.0/16 168.63.129.16/32 10.0.0.0/8; do iptables -C DOCKER-USER -d $d -j REJECT 2>/dev/null || iptables -I DOCKER-USER -d $d -j REJECT; done; iptables -C INPUT -i docker0 -j REJECT 2>/dev/null || iptables -I INPUT -i docker0 -j REJECT'
+      [Install]
+      WantedBy=multi-user.target docker.service
+runcmd:
+  - systemctl enable docker
+  - systemctl restart docker
+  - systemctl daemon-reload
+  - systemctl enable --now aislar-tareas
+  - install -d -m 750 -o root -g root /srv/hermes

@@ -1,0 +1,12 @@
+[Unit]
+Description=Hermes en la nube (agente y web)
+After=docker.service network-online.target aislar-tareas.service
+Requires=docker.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/hermes-os
+ExecStop=/usr/bin/docker stop hermes-agente hermes-web
+[Install]
+WantedBy=multi-user.target

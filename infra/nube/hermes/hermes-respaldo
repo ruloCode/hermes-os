@@ -1,0 +1,32 @@
+#!/bin/bash
+# Copia lo que Hermes sabe en la nube a un contenedor privado. Una por día; lo corre hermes-respaldo.timer.
+#   hermes-respaldo            respalda
+#   hermes-respaldo probar     baja la última copia, la abre aparte y la compara con lo guardado
+set -euo pipefail
+umask 077
+raiz=/srv/hermes/os/datos; sello=/srv/hermes/respaldo.json
+url="https://$(cat /etc/hermes/buzon).blob.core.windows.net/respaldos"
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+curl -sf --retry 5 -H Metadata:true 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F' | jq -r '"Authorization: Bearer " + .access_token' > "$t/permiso"
+api() { curl -sf --retry 3 -H @"$t/permiso" -H 'x-ms-version: 2023-11-03' "$@"; }
+
+if [ "${1:-}" = probar ]; then
+  nombre=$(jq -r .nombre "$sello"); suma=$(jq -r .suma "$sello")
+  api "$url/$nombre" -o "$t/copia.tgz"
+  echo "$suma  $t/copia.tgz" | sha256sum -c --quiet
+  mkdir "$t/abierta"; tar xzf "$t/copia.tgz" --no-same-owner -C "$t/abierta"
+  [ -s "$t/abierta/.hermes-os/frentes.json" ] || [ -d "$t/abierta/data/conversations" ]
+  git --git-dir="$t/abierta/notas.git" --work-tree="$t/abierta/notas" fsck --no-progress >/dev/null
+  # Solo lo que se pudo abrir cuenta como respaldo.
+  jq '.at = (now*1000|floor)' "$sello" > "$t/sello" && install -m 644 "$t/sello" "$sello"
+  echo "RESTAURA: $(find "$t/abierta" -type f | wc -l) archivos de $nombre"
+  exit
+fi
+
+# Los repos se vuelven a bajar de GitHub y el caché no importa. Un archivo que cambia mientras se copia (código 1) no invalida el resto.
+tar czf "$t/copia.tgz" -C "$raiz" --exclude=./repos --exclude=./.cache . || [ $? -eq 1 ]
+nombre="hermes-$(date -u +%Y%m%d).tgz"; suma=$(sha256sum "$t/copia.tgz" | cut -d' ' -f1)
+api -X PUT -H 'x-ms-blob-type: BlockBlob' -H 'Content-Type: application/gzip' --data-binary @"$t/copia.tgz" "$url/$nombre"
+jq -n --arg n "$nombre" --arg s "$suma" --argjson b "$(stat -c %s "$t/copia.tgz")" '{nombre: $n, suma: $s, bytes: $b}' > "$t/sello"
+install -m 644 "$t/sello" "$sello"
+echo "RESPALDO: $nombre, $(stat -c %s "$t/copia.tgz") bytes"

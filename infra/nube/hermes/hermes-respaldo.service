@@ -1,0 +1,10 @@
+[Unit]
+Description=Respaldo diario de Hermes
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/hermes-respaldo
+ExecStartPost=/usr/local/bin/hermes-respaldo probar
+Nice=10

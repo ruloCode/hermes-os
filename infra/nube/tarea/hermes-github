@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Lo único en el servidor que habla con GitHub con permiso. Corre fuera de los contenedores de Claude.
+
+  hermes-github cabecera dueño/repo          permiso de lectura para clonar (vacío si no hay app)
+  hermes-github entregar <id> < pedido.json  sube hermes/<id> y abre el pull request
+
+El permiso dura una hora, vale para UN repo y no se escribe en disco. La rama la pone este
+programa: nunca sale de lo que diga Claude ni de lo que traiga el pedido.
+"""
+import base64, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
+from pathlib import Path
+
+API = os.environ.get("HERMES_GITHUB_API", "https://api.github.com")
+SITIO = os.environ.get("HERMES_GITHUB_SITIO", "https://github.com")
+TAREAS = Path(os.environ.get("HERMES_TAREAS", "/srv/hermes/tareas"))
+ETC = Path(os.environ.get("HERMES_ETC", "/etc/hermes"))
+AUTOR = ("Hermes", "hermes@users.noreply.github.com")
+
+
+class Falla(Exception):
+    """Motivo que puede leer el dueño: nunca lleva claves."""
+
+
+def permitido(repo):
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo) or repo not in (ETC / "repos").read_text().split():
+        raise Falla("Ese repo no está en la lista de la nube.")
+
+
+def app():
+    """{id, pem} de la app de GitHub, desde Key Vault con la identidad de la máquina."""
+    if os.environ.get("HERMES_GITHUB_APP"):  # pruebas
+        return json.loads(Path(os.environ["HERMES_GITHUB_APP"]).read_text())
+    r = urllib.request.Request("http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fvault.azure.net", headers={"Metadata": "true"})
+    t = json.load(urllib.request.urlopen(r, timeout=10))["access_token"]
+    r = urllib.request.Request(f"https://{(ETC / 'boveda').read_text().strip()}.vault.azure.net/secrets/github-app?api-version=7.4", headers={"Authorization": f"Bearer {t}"})
+    try:
+        return json.loads(json.load(urllib.request.urlopen(r, timeout=10))["value"])
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None
+        raise
+
+
+def b64(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def firmar(a):
+    ahora = int(time.time())
+    cuerpo = b64(b'{"alg":"RS256","typ":"JWT"}') + "." + b64(json.dumps({"iat": ahora - 60, "exp": ahora + 540, "iss": str(a["id"])}).encode())
+    # La llave va por una tubería, no por un archivo.
+    lee, escribe = os.pipe()
+    os.write(escribe, a["pem"].encode())
+    os.close(escribe)
+    try:
+        f = subprocess.run(["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{lee}"], input=cuerpo.encode(), capture_output=True, pass_fds=[lee])
+    finally:
+        os.close(lee)
+    if f.returncode:
+        raise Falla("La llave de la app de GitHub no sirve.")
+    return cuerpo + "." + b64(f.stdout)
+
+
+def api(metodo, ruta, permiso, dato=None):
+    r = urllib.request.Request(API + ruta, method=metodo, data=None if dato is None else json.dumps(dato).encode(),
+                               headers={"Authorization": f"Bearer {permiso}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "hermes"})
+    return json.load(urllib.request.urlopen(r, timeout=30))
+
+
+def permiso_para(repo, permisos):
+    a = app()
+    if not a:
+        raise Falla("Falta conectar GitHub con el servidor.")
+    jwt = firmar(a)
+    try:
+        inst = api("GET", f"/repos/{repo}/installation", jwt)["id"]
+        return api("POST", f"/app/installations/{inst}/access_tokens", jwt, {"repositories": [repo.split("/")[1]], "permissions": permisos})["token"]
+    except urllib.error.HTTPError as e:
+        raise Falla(f"La app de GitHub no tiene acceso a {repo}." if e.code in (403, 404, 422) else f"GitHub respondió {e.code}.")
+
+
+def cabecera(token):
+    return "AUTHORIZATION: basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()
+
+
+def git(repo_dir, orden, token=None, extra=()):
+    """git en un contenedor desechable. El permiso entra por el ambiente y no queda en .git/config."""
+    env = {"PATH": os.environ["PATH"], "HOME": "/root"}
+    con = []
+    if token:
+        env |= {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"http.{SITIO}/.extraheader", "GIT_CONFIG_VALUE_0": cabecera(token)}
+        con = ["-e", "GIT_CONFIG_COUNT", "-e", "GIT_CONFIG_KEY_0", "-e", "GIT_CONFIG_VALUE_0"]
+    if os.environ.get("HERMES_SIN_DOCKER"):  # pruebas
+        cmd = ["git", "-C", str(repo_dir), "-c", "core.hooksPath=/dev/null", *orden]
+    else:
+        cmd = ["docker", "run", "--rm", "--user", "1000:1000", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "1g", "--pids-limit", "256",
+               *con, *extra, "-v", f"{repo_dir}:/repo", "hermes-tarea", "git", "-C", "/repo", "-c", "core.hooksPath=/dev/null", *orden]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=env)
+    if r.returncode:
+        e = r.stderr
+        if "workflow" in e:
+            raise Falla("Cambia archivos de .github/workflows. Eso no lo sube el servidor: hazlo tú.")
+        if "patch" in e or "apply" in orden:
+            raise Falla("Los cambios no se pudieron aplicar sobre el código original.")
+        print(re.sub(r"basic \S+", "basic ***", e)[-600:], file=sys.stderr)
+        raise Falla("GitHub no aceptó la rama.")
+    return r.stdout.strip()
+
+
+def entregar(ident, pedido):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", ident):
+        raise Falla("No existe esa tarea.")
+    repo, titulo, texto = pedido["repo"], " ".join(pedido["titulo"].split())[:200], pedido["texto"][:20_000]
+    permitido(repo)
+    salida = TAREAS / ident / "salida"
+    try:
+        base = json.loads((salida / "resultado.json").read_text())["base"]
+        parche = (salida / "cambios.patch").read_bytes()
+    except (OSError, ValueError, KeyError):
+        raise Falla("El servidor ya no tiene esos cambios.")
+    if not re.fullmatch(r"[0-9a-f]{40}", base) or not parche or not titulo:
+        raise Falla("Esa tarea no tiene cambios para entregar.")
+    rama = f"hermes/{ident}"
+    token = permiso_para(repo, {"contents": "write", "pull_requests": "write"})
+    destino = pedido.get("rama") or api("GET", f"/repos/{repo}", token)["default_branch"]
+    if destino == rama or destino.startswith("hermes/"):
+        raise Falla("La rama de destino no sirve.")
+    trabajo = Path(tempfile.mkdtemp(prefix="entrega-", dir=TAREAS))
+    try:
+        codigo, cambios = trabajo / "repo", trabajo / "cambios"
+        codigo.mkdir(); cambios.mkdir()
+        (cambios / "cambios.patch").write_bytes(parche)
+        ruta = str(cambios / "cambios.patch")
+        extra = ()
+        if not os.environ.get("HERMES_SIN_DOCKER"):
+            os.chmod(trabajo, 0o755); os.chown(codigo, 1000, 1000)
+            extra, ruta = ("-v", f"{cambios}:/cambios:ro"), "/cambios/cambios.patch"
+        url = f"{SITIO}/{repo}.git"
+        git(codigo, ["init", "-q"])
+        git(codigo, ["fetch", "-q", "--depth", "1", url, base], token)
+        git(codigo, ["checkout", "-q", "-b", rama, "FETCH_HEAD"])
+        # Desde aquí hasta el push no hay permiso en el contenedor: el parche es ajeno.
+        git(codigo, ["apply", "--index", "--binary", ruta], extra=extra)
+        git(codigo, ["-c", f"user.name={AUTOR[0]}", "-c", f"user.email={AUTOR[1]}", "commit", "-q", "--no-verify", "-m", titulo])
+        # Forzar es seguro: esta rama solo la escribe este programa.
+        git(codigo, ["push", "-q", "--force", url, f"HEAD:refs/heads/{rama}"], token)
+    finally:
+        shutil.rmtree(trabajo, ignore_errors=True)
+    try:
+        ya = api("GET", f"/repos/{repo}/pulls?state=open&head={repo.split('/')[0]}:{rama}", token)
+        pr = ya[0] if ya else api("POST", f"/repos/{repo}/pulls", token, {"title": titulo, "body": texto, "head": rama, "base": destino})
+    except urllib.error.HTTPError as e:
+        raise Falla(f"La rama {rama} subió, pero GitHub no abrió el pull request ({e.code}). Vuelve a intentarlo.")
+    return {"estado": "listo", "url": pr["html_url"], "numero": pr["number"], "rama": rama}
+
+
+def main():
+    try:
+        if sys.argv[1] == "cabecera":
+            permitido(sys.argv[2])
+            try:
+                print(cabecera(permiso_para(sys.argv[2], {"contents": "read"})))
+            except Falla:
+                pass  # un repo público se clona sin permiso; uno privado fallará al clonar
+        elif sys.argv[1] == "entregar":
+            print(json.dumps(entregar(sys.argv[2], json.load(sys.stdin))))
+    except Falla as e:
+        print(json.dumps({"estado": "fallo", "error": str(e)}))
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as e:
+        print(f"aviso: {type(e).__name__}", file=sys.stderr)
+        print(json.dumps({"estado": "fallo", "error": "No pude hablar con GitHub. Vuelve a intentarlo."}))
+
+
+main()

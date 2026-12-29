@@ -1,0 +1,11 @@
+[Unit]
+Description=Recoge pedidos de Hermes y publica su avance
+After=network-online.target docker.service
+Wants=network-online.target
+[Service]
+ExecStart=/usr/local/bin/hermes-nube
+Restart=always
+RestartSec=5
+KillMode=mixed
+[Install]
+WantedBy=multi-user.target
