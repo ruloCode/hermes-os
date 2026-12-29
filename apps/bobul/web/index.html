@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es" translate="no">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bobul</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="/style.css" />
+</head>
+<body data-screen="loading">
+<div id="stage">
+  <div id="backdrop"></div>
+  <h1 id="title">¿Quién juega hoy? Di tu nombre</h1>
+  <div id="bobul"></div>
+  <div id="prompt"><div id="big"></div><div id="scene"></div></div>
+  <section id="mission"><h2>Tu misión de hoy</h2><div id="mission-pics"></div><p id="mission-text"></p></section>
+  <div id="counter"></div>
+  <div id="actor"></div>
+  <div id="idea"></div>
+  <div id="star"></div>
+  <p id="caption"></p>
+  <section id="end"><p>Escrito por</p><h2></h2><p class="wish">¡Feliz Navidad!</p></section>
+  <div id="kids"></div>
+  <div id="cards"></div>
+  <canvas id="waves" width="900" height="148" aria-hidden="true"></canvas>
+  <ol id="steps" aria-label="Avance"></ol>
+  <p id="turn" role="status"></p>
+  <button id="mic" class="round red" aria-label="Hablar con Bobul"><svg class="i-mic" viewBox="0 0 24 24"><rect x="8.5" y="2" width="7" height="12" rx="3.5" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button>
+  <button id="play"><svg viewBox="0 0 52 52" aria-hidden="true"><rect x="2" y="24" width="24" height="24" rx="5" fill="#D93A2B" stroke="none"/><rect x="28" y="24" width="22" height="24" rx="5" fill="#17A78F" stroke="none"/><rect x="15" y="2" width="23" height="21" rx="5" fill="#FFC93C" stroke="none"/></svg>Jugar</button>
+  <button id="bye">¡Chao, Bobul!</button>
+  <button id="who" class="round white" aria-label="Cambiar de niño"></button>
+  <div id="add"></div>
+  <button id="adults" class="link">Para adultos</button>
+  <p id="notice" role="status"></p>
+</div>
+<main id="panel"></main>
+<dialog id="dialog"></dialog>
+<script type="module" src="/app.ts"></script>
+</body>
+</html>
