@@ -17,6 +17,9 @@ apps/web/next-env.d.ts
 dist/
 *.tsbuildinfo
 
+# App de Mac empaquetada
+apps/desktop/out/
+
 # os
 .DS_Store
 
@@ -61,3 +64,7 @@ SOUL.md
 
 # Fuentes PNG del arte de la Oficina (se regeneran: ver apps/web/public/oficina/README.md)
 apps/web/public/oficina/raw/
+
+# Sesiones de Azure CLI y cachés de Python (nunca al repo)
+**/.azure*/
+__pycache__/
