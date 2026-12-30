@@ -3,7 +3,7 @@
  * Hermes ni con Supabase. Se da con un código de un solo uso que el dueño ve en
  * la web, y se quita ahí mismo. En disco solo queda la huella del permiso.
  */
-import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -80,6 +80,17 @@ export class Aparatos {
     // La última vez se anota de a hora: no hace falta escribir en cada pedido.
     if (ahora - a.vistoAt > 3600_000) await this.cambiar((l) => [l.map((x) => (x.id === a.id ? { ...x, vistoAt: ahora } : x)), null]);
     return true;
+  }
+
+  /**
+   * Demuestra a un teléfono vinculado que esta es SU Mac, sin que él mande su
+   * permiso: una firma del reto y de la dirección por cada aparato (él reconoce la
+   * suya). La dirección va firmada para que otro equipo del wifi no pueda pasar
+   * nuestra respuesta como propia.
+   */
+  async pruebas(reto: string, url: string): Promise<string[]> {
+    if (!/^[0-9a-f]{32}$/.test(reto)) return [];
+    return (await this.leer()).map((a) => createHmac("sha256", a.huella).update(`hermes-aqui|${reto}|${url}`).digest("hex"));
   }
 
   async todos(): Promise<Aparato[]> {

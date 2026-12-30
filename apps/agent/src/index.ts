@@ -1,4 +1,5 @@
 import { serve, upgradeWebSocket } from "@hono/node-server";
+import { anunciar } from "./net/anuncio.js";
 import { currentRoutes, publishRoutes } from "./net/routes.js";
 import { WebSocketServer } from "ws";
 import { Hono, type Context } from "hono";
@@ -446,8 +447,10 @@ if (enNube()) {
 // como `/meetings/:project` taparían `/meetings/prep`.
 mountV6Routes(app);
 
-app.get("/health", (c) =>
-  c.json({
+app.get("/health", async (c) => {
+  const reto = c.req.query("reto");
+  const lan = currentRoutes().lan;
+  return c.json({
     ok: true,
     machine: env.MACHINE_NAME,
     // El selector de máquina sondea /health (sin auth) para saber a quién le
@@ -458,8 +461,10 @@ app.get("/health", (c) =>
     hub: env.HUB,
     routes: currentRoutes(),
     uptime: (Date.now() - startedAt) / 1000,
-  }),
-);
+    // El teléfono encontró a esta Mac por el wifi y pide que demuestre quién es (net/anuncio.ts).
+    ...(reto && lan ? { pruebas: await aparatos.pruebas(reto, lan) } : {}),
+  });
+});
 
 // ── Contrato Hermes: OpenAI-compatible SSE ─────────────────────────────
 app.post("/v1/chat/completions", async (c) => {
@@ -4257,6 +4262,8 @@ const hostname = env.HERMES_API_KEY ? "0.0.0.0" : "127.0.0.1";
 // adapter le enruta los upgrades que pasaron por la app (auth incluida).
 const wss = new WebSocketServer({ noServer: true });
 serve({ fetch: app.fetch, port: env.PORT, hostname, websocket: { server: wss } }, (info) => {
+  // Solo el centro, y nunca un agente de ensayo: el teléfono debe encontrar una sola Mac.
+  if (env.HUB && process.platform === "darwin" && process.env.HERMES_JOBS !== "off") anunciar(env.MACHINE_NAME, env.PORT);
   console.log(`\n⚡ Hermes agent server → http://localhost:${info.port}`);
   console.log(
     env.HERMES_API_KEY

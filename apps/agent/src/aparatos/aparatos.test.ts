@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { createHash, createHmac } from "node:crypto";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -56,4 +57,26 @@ test("sin permiso solo se canjea; un aparato no reparte permisos; la nube tiene 
   assert.equal(aparatoPuede("/aparatos"), false);
   assert.equal(aparatoPuede("/frentes"), true);
   for (const [m, p] of [["GET", "/aparatos"], ["POST", "/aparatos/codigo"], ["POST", "/aparatos/canje"], ["DELETE", "/aparatos/abc-1"]]) assert.equal(rutaEnNube(m, p), true);
+});
+
+test("la prueba solo la reconoce el teléfono vinculado y vale para una dirección y un reto", async () => {
+  const { a } = nuevo();
+  const t = token(await a.canjear(a.nuevoCodigo().codigo, "x"));
+  const reto = "0123456789abcdef0123456789abcdef";
+  const url = "http://192.168.0.10:8650";
+  const mia = (r: string, u: string, tk = t) =>
+    createHmac("sha256", createHash("sha256").update(tk).digest("hex")).update(`hermes-aqui|${r}|${u}`).digest("hex");
+  const [p] = await a.pruebas(reto, url);
+  assert.equal(p, mia(reto, url));
+  assert.notEqual(p, mia(reto, "http://192.168.0.66:8650"));
+  assert.notEqual(p, mia("f".repeat(32), url));
+  assert.notEqual(p, mia(reto, url, "hap_otro"));
+  assert.deepEqual(await a.pruebas("corto", url), []);
+});
+
+// Mismo caso en el teléfono: core/PruebaTest.kt. Si cambia el formato, fallan los dos.
+test("la firma es la que espera el teléfono", async () => {
+  const f = join(mkdtempSync(join(tmpdir(), "aparatos-")), "a.json");
+  writeFileSync(f, JSON.stringify([{ id: "1", nombre: "x", creadoAt: 0, vistoAt: 0, huella: createHash("sha256").update("hap_prueba").digest("hex") }]));
+  assert.deepEqual(await new Aparatos(f).pruebas("0123456789abcdef0123456789abcdef", "http://192.168.0.10:8650"), ["c80ebb5d5b3da043810e43e35ce4fd0cec5d70f30eff4f80fa52748944b309ec"]);
 });
