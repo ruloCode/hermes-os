@@ -21,6 +21,8 @@ export interface NotifMovement {
   account: (typeof NOTIF_ACCOUNTS)[number];
   note: string;
   occurred_on: string;
+  /** Hora del movimiento (epoch ms). Las apps anteriores a la 0.5.3 no la mandan. */
+  occurred_at?: number;
   /**
    * La plata vino de OTRA cuenta propia (p. ej. "ontop": convertir dólares y
    * recibirlos en Nu). Se registra como `transferencia`: sube el saldo de la
@@ -47,7 +49,9 @@ export function validateNotifMovements(raw: unknown): { items: NotifMovement[]; 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) { rejected.push(`#${i + 1}: fecha inválida`); continue; }
     const from = typeof x.transfer_from === "string" ? x.transfer_from.trim().toLowerCase() : "";
     if (from && !/^[a-z0-9_-]{2,30}$/.test(from)) { rejected.push(`#${i + 1}: cuenta de origen inválida`); continue; }
+    const at = Number(x.occurred_at);
     items.push({
+      ...(Number.isFinite(at) && at > 1.6e12 && at < Date.now() + 86_400_000 ? { occurred_at: at } : {}),
       ...(from ? { transfer_from: from } : {}),
       key,
       kind: x.kind,
@@ -76,10 +80,11 @@ export async function ingestNotifMovements(items: readonly NotifMovement[]): Pro
       kind: m.kind,
       amount: m.amount,
       currency: m.currency,
-      category: m.transfer_from ? TRANSFER_CATEGORY : m.kind === "income" ? "otros_ingreso" : "otros",
+      category: m.transfer_from ? TRANSFER_CATEGORY : m.kind === "expense" ? "otros" : m.note.startsWith("Nómina de ") ? "salario" : "otros_ingreso",
       account: m.account,
       note: m.note,
       occurredOn: m.occurred_on,
+      occurredAt: m.occurred_at ? new Date(m.occurred_at) : undefined,
       source: "notification",
       localKey: `notif:${m.key}`,
     });

@@ -1,25 +1,16 @@
 /**
- * Store de finanzas personales (tablas transactions + budgets). Verdad en
- * Supabase, sin espejo en vault. Idempotencia por local_key determinístico:
- * la MISMA frase el mismo día colisiona a propósito (retry de la voz no
- * duplica) y el caller decide si forzar con allowDuplicate. Sin Supabase,
- * todo degrada a no-op (null/[]).
+ * Store de finanzas personales (movimientos + presupuestos) sobre el libro
+ * local (ledger.ts). Idempotencia por local_key determinístico: la MISMA frase
+ * el mismo día colisiona a propósito (retry de la voz no duplica) y el caller
+ * decide si forzar con allowDuplicate.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { Budget, Currency, Transaction, TransactionKind, Wallet } from "@hermes/shared";
 import { env } from "../env.js";
 import { supabase } from "../supabase.js";
 import { monthRange, todayBogota } from "../dates.js";
-import { applyTxToWallet, resolveWallet } from "./wallets.js";
-
-function localKey(...parts: string[]): string {
-  return createHash("sha1").update(parts.join("|")).digest("hex");
-}
-
-/** numeric de Postgres llega como string del cliente JS → normalizar. */
-function mapTx(row: Record<string, unknown>): Transaction {
-  return { ...(row as unknown as Transaction), amount: Number(row.amount) };
-}
+import { applyToWallet, classify, classifyAll, findWallet, learnMerchant, mergeRemote, mutate, readLedger, rulesPending, sha1, type LedgerTx } from "./ledger.js";
+import { markOwnTransfer } from "./own-transfers.js";
 
 // ── Transacciones ──────────────────────────────────────────────────────
 
@@ -42,27 +33,25 @@ export interface CreateTransactionInput {
    * día son dos avisos y dos filas; el mismo aviso repetido, una.
    */
   localKey?: string;
+  /** Hora real del movimiento (avisos del banco): si es anterior al último saldo fijado, no lo mueve. */
+  occurredAt?: Date;
 }
 
 /**
- * Crea (o encuentra) una transacción. `deduped=true` significa que el upsert
- * chocó con un registro previo idéntico de hoy — el caller (voz/chat) avisa
- * y ofrece repetir con allowDuplicate. Si `account` coincide con una
- * billetera (misma moneda), ajusta su saldo (gasto resta, ingreso suma) y la
- * devuelve en `wallet` para confirmar "queda $X".
+ * Crea (o encuentra) una transacción. `deduped=true` significa que ya había un
+ * registro idéntico de hoy — el caller (voz/chat) avisa y ofrece repetir con
+ * allowDuplicate. Si `account` coincide con una billetera (misma moneda),
+ * ajusta su saldo (gasto resta, ingreso suma) y la devuelve en `wallet` para
+ * confirmar "queda $X".
  */
 export async function createTransaction(
   input: CreateTransactionInput,
 ): Promise<{ tx: Transaction; deduped: boolean; wallet: Wallet | null } | null> {
-  if (!supabase) return null;
   const currency = input.currency ?? "COP";
   const category = (input.category ?? "otros").trim().toLowerCase();
   const occurredOn = input.occurredOn ?? todayBogota();
   const note = input.note?.trim() || null;
-  // Nombre canónico de la billetera si el texto dicho coincide con una.
-  const matched = input.account ? await resolveWallet(input.account) : null;
-  const account = matched?.name ?? input.account?.trim() ?? null;
-  const key = input.localKey ?? localKey(
+  const key = input.localKey ?? sha1(
     "tx",
     input.kind,
     input.amount.toFixed(2),
@@ -72,35 +61,38 @@ export async function createTransaction(
     note ?? "",
     ...(input.allowDuplicate ? [randomUUID()] : []),
   );
-  const { data, error } = await supabase
-    .from("transactions")
-    .upsert(
-      {
+  try {
+    return await mutate((l) => {
+      const found = l.transactions.find((t) => t.local_key === key);
+      if (found) return { tx: { ...found }, deduped: true, wallet: null };
+      const now = new Date().toISOString();
+      const tx: LedgerTx = {
+        id: l.next_id++,
         local_key: key,
         kind: input.kind,
         amount: input.amount,
         currency,
         category,
-        account,
+        // Nombre canónico de la billetera si el texto dicho coincide con una.
+        account: findWallet(l.wallets, input.account)?.name ?? input.account?.trim() ?? null,
         note,
         occurred_on: occurredOn,
+        occurred_at: input.occurredAt?.toISOString() ?? null,
         source: input.source ?? "agent",
         machine: env.MACHINE_NAME,
-      },
-      { onConflict: "local_key" },
-    )
-    .select()
-    .single();
-  if (error || !data) {
-    console.error("[finance] create:", error?.message);
+        created_at: now,
+        updated_at: now,
+        voided_at: null,
+      };
+      if (tx.source === "notification" && !markOwnTransfer(tx, l.transactions, env.OWNER_LEGAL_NAME)) classify(l, tx);
+      l.transactions.push(tx);
+      const wallet = applyToWallet(l, tx, 1);
+      return { tx: { ...tx }, deduped: false, wallet: wallet && { ...wallet } };
+    });
+  } catch (e) {
+    console.error("[finance] create:", (e as Error).message);
     return null;
   }
-  // Si la fila ya existía (misma frase), su created_at es viejo → deduped.
-  const deduped = Date.now() - new Date(data.created_at as string).getTime() > 5_000;
-  const tx = mapTx(data);
-  // Ajuste de saldo solo en creación real (el dedup ya ajustó la primera vez).
-  const wallet = !deduped ? await applyTxToWallet(tx, 1) : null;
-  return { tx, deduped, wallet };
 }
 
 export async function listTransactions(
@@ -112,98 +104,100 @@ export async function listTransactions(
     limit?: number;
   } = {},
 ): Promise<Transaction[]> {
-  if (!supabase) return [];
-  let q = supabase
-    .from("transactions")
-    .select("*")
-    .is("voided_at", null)
-    .order("occurred_on", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(opts.limit ?? 200);
-  if (opts.month) {
-    const { from, to } = monthRange(opts.month);
-    q = q.gte("occurred_on", from).lt("occurred_on", to);
-  }
-  if (opts.category) q = q.eq("category", opts.category.toLowerCase());
-  if (opts.kind) q = q.eq("kind", opts.kind);
-  if (opts.currency) q = q.eq("currency", opts.currency);
-  const { data, error } = await q;
-  if (error) console.error("[finance] list:", error.message);
-  return (data ?? []).map(mapTx);
+  const range = opts.month ? monthRange(opts.month) : null;
+  const category = opts.category?.toLowerCase();
+  return (await readLedger()).transactions
+    .filter(
+      (t) =>
+        !t.voided_at &&
+        (!range || (t.occurred_on >= range.from && t.occurred_on < range.to)) &&
+        (!category || t.category === category) &&
+        (!opts.kind || t.kind === opts.kind) &&
+        (!opts.currency || t.currency === opts.currency),
+    )
+    .sort((a, b) => b.occurred_on.localeCompare(a.occurred_on) || Date.parse(b.occurred_at ?? b.created_at) - Date.parse(a.occurred_at ?? a.created_at))
+    .slice(0, opts.limit ?? 200);
 }
 
 export async function updateTransaction(
   id: number,
   patch: Partial<Pick<Transaction, "amount" | "currency" | "category" | "note" | "occurred_on" | "kind" | "account">>,
 ): Promise<Transaction | null> {
-  if (!supabase) return null;
-  // Estado previo: para revertir su efecto en la billetera antes de re-aplicar.
-  const { data: before } = await supabase.from("transactions").select("*").eq("id", id).maybeSingle();
-  const clean: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (patch.amount !== undefined) clean.amount = patch.amount;
-  if (patch.currency !== undefined) clean.currency = patch.currency;
-  if (patch.category !== undefined) clean.category = patch.category.toLowerCase();
-  if (patch.note !== undefined) clean.note = patch.note;
-  if (patch.occurred_on !== undefined) clean.occurred_on = patch.occurred_on;
-  if (patch.kind !== undefined) clean.kind = patch.kind;
-  if (patch.account !== undefined) clean.account = patch.account;
-  const { data, error } = await supabase
-    .from("transactions")
-    .update(clean)
-    .eq("id", id)
-    .select()
-    .maybeSingle();
-  if (error) console.error("[finance] update:", error.message);
-  if (!data) return null;
-  const tx = mapTx(data);
-  // Corrección de billetera: revierte el efecto viejo y aplica el nuevo
-  // (cubre cambio de monto, tipo o billetera). Solo si no está anulada.
-  if (before && !before.voided_at) {
-    await applyTxToWallet(mapTx(before), -1);
-    await applyTxToWallet(tx, 1);
-  }
-  return tx;
+  return mutate((l) => {
+    const tx = l.transactions.find((t) => t.id === id);
+    if (!tx) return null;
+    // Revierte el efecto viejo en la billetera y aplica el nuevo (cambio de monto, tipo o cuenta).
+    if (!tx.voided_at) applyToWallet(l, tx, -1);
+    if (patch.amount !== undefined) tx.amount = Number(patch.amount);
+    if (patch.currency !== undefined) tx.currency = patch.currency;
+    // El formulario manda todos los campos: solo es una corrección si la categoría cambió.
+    if (patch.category !== undefined && patch.category.toLowerCase() !== tx.category) {
+      tx.category = patch.category.toLowerCase();
+      learnMerchant(l, tx);
+    }
+    if (patch.note !== undefined) tx.note = patch.note;
+    if (patch.occurred_on !== undefined) tx.occurred_on = patch.occurred_on;
+    if (patch.kind !== undefined) tx.kind = patch.kind;
+    if (patch.account !== undefined) tx.account = patch.account;
+    tx.updated_at = new Date().toISOString();
+    if (!tx.voided_at) applyToWallet(l, tx, 1);
+    return { ...tx };
+  });
 }
 
-/** Anulación soft ("bórrala"): conserva el rastro para auditar correcciones. */
+/** Anulación soft ("bórrala"): conserva el rastro y devuelve el efecto a la billetera. */
 export async function voidTransaction(id: number): Promise<boolean> {
-  if (!supabase) return false;
-  const { data: before } = await supabase.from("transactions").select("*").eq("id", id).maybeSingle();
-  const { error } = await supabase
-    .from("transactions")
-    .update({ voided_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq("id", id);
-  if (error) console.error("[finance] void:", error.message);
-  // Devuelve el efecto a la billetera (si tenía y no estaba ya anulada).
-  if (!error && before && !before.voided_at) await applyTxToWallet(mapTx(before), -1);
-  return !error;
+  return mutate((l) => {
+    const tx = l.transactions.find((t) => t.id === id);
+    if (!tx) return false;
+    if (tx.voided_at) return true;
+    applyToWallet(l, tx, -1);
+    tx.voided_at = tx.updated_at = new Date().toISOString();
+    return true;
+  });
 }
 
 /** Última transacción no anulada de los últimos N minutos (correcciones por voz). */
 export async function getRecentTransaction(withinMinutes = 15): Promise<Transaction | null> {
-  if (!supabase) return null;
-  const since = new Date(Date.now() - withinMinutes * 60_000).toISOString();
-  const { data } = await supabase
-    .from("transactions")
-    .select("*")
-    .is("voided_at", null)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  return data ? mapTx(data) : null;
+  const since = Date.now() - withinMinutes * 60_000;
+  return (
+    (await readLedger()).transactions
+      .filter((t) => !t.voided_at && Date.parse(t.created_at) >= since)
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)[0] ?? null
+  );
+}
+
+/** Vuelve a clasificar lo automático cuando cambian las reglas de comercios. */
+export async function classifyMerchants(): Promise<string | null> {
+  if (!rulesPending(await readLedger())) return null;
+  return `${await mutate(classifyAll)} movimientos clasificados por comercio`;
+}
+
+/**
+ * Trae UNA vez lo que solo quedó en Supabase (dictado antes de mudar el libro).
+ * Mientras esté bloqueado no hace nada y lo vuelve a intentar el job.
+ */
+export async function mergeSupabaseOnce(): Promise<string | null> {
+  if (!supabase || (await readLedger()).supabase_merged_at) return null;
+  const rows: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("transactions").select("*").order("id").range(from, from + 999);
+    if (error || !data) return null;
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  const r = await mutate((l) => {
+    const out = mergeRemote(l, rows);
+    l.supabase_merged_at = new Date().toISOString();
+    return out;
+  });
+  return `${r.added} movimientos traídos de Supabase, ${r.updated} corregidos`;
 }
 
 // ── Presupuestos ───────────────────────────────────────────────────────
 
-function mapBudget(row: Record<string, unknown>): Budget {
-  return { ...(row as unknown as Budget), monthly_limit: Number(row.monthly_limit) };
-}
-
 export async function listBudgets(): Promise<Budget[]> {
-  if (!supabase) return [];
-  const { data } = await supabase.from("budgets").select("*").order("category");
-  return (data ?? []).map(mapBudget);
+  return (await readLedger()).budgets.sort((a, b) => a.category.localeCompare(b.category));
 }
 
 export async function setBudget(
@@ -211,29 +205,20 @@ export async function setBudget(
   monthlyLimit: number,
   currency: Currency = "COP",
 ): Promise<Budget | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("budgets")
-    .upsert(
-      {
-        category: category.toLowerCase(),
-        monthly_limit: monthlyLimit,
-        currency,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "category" },
-    )
-    .select()
-    .single();
-  if (error) {
-    console.error("[finance] budget:", error.message);
-    return null;
-  }
-  return mapBudget(data);
+  return mutate((l) => {
+    const name = category.toLowerCase();
+    let b = l.budgets.find((x) => x.category === name);
+    if (!b) l.budgets.push((b = { id: l.next_id++, category: name, monthly_limit: 0, currency, updated_at: "" }));
+    b.monthly_limit = Number(monthlyLimit);
+    b.currency = currency;
+    b.updated_at = new Date().toISOString();
+    return { ...b };
+  });
 }
 
 export async function deleteBudget(category: string): Promise<boolean> {
-  if (!supabase) return false;
-  const { error } = await supabase.from("budgets").delete().eq("category", category.toLowerCase());
-  return !error;
+  return mutate((l) => {
+    l.budgets = l.budgets.filter((b) => b.category !== category.toLowerCase());
+    return true;
+  });
 }

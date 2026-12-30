@@ -20,26 +20,23 @@ import {
   type TodayTx,
 } from "@hermes/shared";
 import { addDays, todayBogota } from "../dates.js";
-import { supabase } from "../supabase.js";
 import { getUsdCopRate } from "./fx.js";
+import { readLedger } from "./ledger.js";
 import { filePlanStore } from "./plan.js";
 
 /** Historia que se lee: 13 meses alcanzan para «dos meses distintos», los tres de la mediana y el total del año. */
 const LOOKBACK_DAYS = 400;
 
 async function loadTxs(today: string): Promise<{ txs: TodayTx[]; error: string | null }> {
-  if (!supabase) return { txs: [], error: "Supabase no está configurado en este agente." };
-  const { data, error } = await supabase
-    .from("transactions")
-    .select("kind, amount, currency, category, note, occurred_on, voided_at")
-    .is("voided_at", null)
-    .gte("occurred_on", addDays(today, -LOOKBACK_DAYS))
-    .lte("occurred_on", today)
-    .order("occurred_on", { ascending: true })
-    .limit(10_000);
-  if (error) return { txs: [], error: `No se pudieron leer los movimientos: ${error.message}` };
-  // numeric de Postgres llega como string.
-  return { txs: (data ?? []).map((r) => ({ ...(r as unknown as TodayTx), amount: Number(r.amount) })), error: null };
+  try {
+    const from = addDays(today, -LOOKBACK_DAYS);
+    const txs = (await readLedger()).transactions
+      .filter((t) => !t.voided_at && t.occurred_on >= from && t.occurred_on <= today)
+      .sort((a, b) => a.occurred_on.localeCompare(b.occurred_on));
+    return { txs, error: null };
+  } catch (e) {
+    return { txs: [], error: `No se pudieron leer los movimientos: ${(e as Error).message}` };
+  }
 }
 
 async function loadFx(): Promise<TodayFx | null> {

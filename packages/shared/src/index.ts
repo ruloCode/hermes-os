@@ -65,6 +65,7 @@ export * from "./memory-index.js";
 export * from "./meeting-prep.js";
 export * from "./english-review.js";
 export * from "./finance-today.js";
+export * from "./merchant-category.js";
 export * from "./focus-weekly.js";
 export * from "./pulse.js";
 export * from "./frentes.js";

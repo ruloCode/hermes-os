@@ -1,40 +1,15 @@
 /**
- * Billeteras (tabla wallets): el saldo ACTUAL del dueño por cuenta. Se fija
- * conversacionalmente ("tengo 55 mil en nequi") y se ajusta automáticamente
- * con cada transacción que indique billetera (gasto resta, ingreso suma) —
- * ver los hooks en finance/store.ts. Recalibrar = volver a fijar el saldo.
- * Sin Supabase, degrada a no-op (null/[]).
+ * Billeteras: el saldo ACTUAL del dueño por cuenta, en el libro local
+ * (ledger.ts). Se fija conversacionalmente ("tengo 55 mil en nequi") y se ajusta
+ * con cada transacción que indique billetera (gasto resta, ingreso suma).
+ * Recalibrar = volver a fijar el saldo: lo ocurrido antes deja de moverlo.
  */
-import { createHash } from "node:crypto";
-import type { Currency, Transaction, Wallet } from "@hermes/shared";
+import type { Currency, Wallet } from "@hermes/shared";
 import { getUsdCopRate } from "./fx.js";
-import { supabase } from "../supabase.js";
-
-function localKey(...parts: string[]): string {
-  return createHash("sha1").update(parts.join("|")).digest("hex");
-}
-
-function mapWallet(row: Record<string, unknown>): Wallet {
-  return { ...(row as unknown as Wallet), balance: Number(row.balance) };
-}
+import { findWallet, mutate, readLedger, sha1 } from "./ledger.js";
 
 export async function listWallets(): Promise<Wallet[]> {
-  if (!supabase) return [];
-  const { data } = await supabase.from("wallets").select("*").order("balance", { ascending: false });
-  return (data ?? []).map(mapWallet);
-}
-
-/** Resuelve "nequi" → billetera por nombre (exact → includes). */
-export async function resolveWallet(name: string): Promise<Wallet | null> {
-  const needle = name.trim().toLowerCase();
-  if (!needle) return null;
-  const wallets = await listWallets();
-  return (
-    wallets.find((w) => w.name.toLowerCase() === needle) ??
-    wallets.find((w) => w.name.toLowerCase().includes(needle)) ??
-    wallets.find((w) => needle.includes(w.name.toLowerCase())) ??
-    null
-  );
+  return (await readLedger()).wallets.sort((a, b) => b.balance - a.balance);
 }
 
 /** Fija (o crea) el saldo de una billetera — el recalibre conversacional. */
@@ -43,61 +18,19 @@ export async function setWalletBalance(
   balance: number,
   currency: Currency = "COP",
 ): Promise<Wallet | null> {
-  if (!supabase) return null;
-  // Si ya existe (aunque el nombre dicho sea parcial), actualiza ESA.
-  const existing = await resolveWallet(name);
-  const canonical = existing?.name ?? name.trim();
-  const { data, error } = await supabase
-    .from("wallets")
-    .upsert(
-      {
-        local_key: localKey("wallet", canonical.toLowerCase()),
-        name: canonical,
-        currency: existing?.currency ?? currency,
-        balance,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "local_key" },
-    )
-    .select()
-    .single();
-  if (error) {
-    console.error("[wallets] set:", error.message);
-    return null;
-  }
-  return mapWallet(data);
-}
-
-/** Efecto de una transacción sobre su billetera: gasto resta, ingreso suma. */
-function txEffect(tx: Pick<Transaction, "kind" | "amount">): number {
-  return tx.kind === "expense" ? -Number(tx.amount) : Number(tx.amount);
-}
-
-/**
- * Aplica (sign=+1) o revierte (sign=-1) el efecto de una transacción sobre la
- * billetera de su campo `account`. Best-effort: si no hay billetera que
- * coincida o la moneda no cuadra, no toca nada. Devuelve la billetera
- * actualizada (para confirmar "queda $X") o null.
- */
-export async function applyTxToWallet(
-  tx: Pick<Transaction, "kind" | "amount" | "currency" | "account">,
-  sign: 1 | -1,
-): Promise<Wallet | null> {
-  if (!supabase || !tx.account) return null;
-  const wallet = await resolveWallet(tx.account);
-  if (!wallet || wallet.currency !== tx.currency) return null;
-  const balance = wallet.balance + sign * txEffect(tx);
-  const { data, error } = await supabase
-    .from("wallets")
-    .update({ balance, updated_at: new Date().toISOString() })
-    .eq("id", wallet.id)
-    .select()
-    .maybeSingle();
-  if (error) {
-    console.error("[wallets] adjust:", error.message);
-    return null;
-  }
-  return data ? mapWallet(data) : null;
+  return mutate((l) => {
+    const now = new Date().toISOString();
+    // Si ya existe (aunque el nombre dicho sea parcial), actualiza ESA.
+    let w = findWallet(l.wallets, name);
+    if (!w) {
+      const canonical = name.trim();
+      w = { id: l.next_id++, local_key: sha1("wallet", canonical.toLowerCase()), name: canonical, currency, balance, calibrated_at: now, updated_at: now };
+      l.wallets.push(w);
+    }
+    w.balance = Number(balance);
+    w.calibrated_at = w.updated_at = now;
+    return { ...w };
+  });
 }
 
 const fmt = (n: number, c: Currency) =>

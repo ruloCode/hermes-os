@@ -210,6 +210,8 @@ import {
   listBudgets,
   setBudget,
   deleteBudget,
+  classifyMerchants,
+  mergeSupabaseOnce,
 } from "./finance/store.js";
 import { getFinanceSummary, summaryToText, formatAmount } from "./finance/advisor.js";
 import { getUsdCopRate } from "./finance/fx.js";
@@ -2018,7 +2020,7 @@ app.post("/finance/transactions", async (c) => {
     source: "web",
     allowDuplicate: b.allow_duplicate,
   });
-  if (!res) return c.json({ error: "no se pudo crear (sin Supabase)" }, 500);
+  if (!res) return c.json({ error: "no se pudo guardar el movimiento" }, 500);
   return c.json({ ...res.tx, deduped: res.deduped });
 });
 
@@ -2116,7 +2118,7 @@ app.post("/finance/wallets", async (c) => {
   if (!b.name?.trim() || typeof b.balance !== "number")
     return c.json({ error: "name y balance requeridos" }, 400);
   const w = await setWalletBalance(b.name, b.balance, b.currency);
-  if (!w) return c.json({ error: "no se pudo guardar (sin Supabase)" }, 500);
+  if (!w) return c.json({ error: "no se pudo guardar el saldo" }, 500);
   return c.json(w);
 });
 
@@ -4176,6 +4178,8 @@ registerJob("live-recover", 15 * 60_000, recoverOrphanLiveMeetings, (r) =>
 );
 // Presencia: latido para que otras Macs sepan que estamos vivos.
 // Foto diaria del saldo (la gráfica de evolución se arma desde que esto corre).
+registerJob("finance-merchants", 6 * 60 * 60_000, classifyMerchants, (r) => r);
+registerJob("finance-supabase-merge", 6 * 60 * 60_000, mergeSupabaseOnce, (r) => r);
 registerJob("finance-balance-snapshot", 6 * 60 * 60_000, async () => {
   const wallets = await listWallets();
   return wallets.length ? recordBalance(wallets, env.SCHEDULED_TZ) : null;
