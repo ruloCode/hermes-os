@@ -20,7 +20,7 @@ const RUTAS: [string, RegExp][] = [
   ["DELETE", /^\/aparatos\/[\w-]+$/],
   ["POST", /^\/frentes\/[\w-]+\/(mensajes|sync|adjuntos|vocabulario|dictate|turno|cola)(\/|$)/],
   ["DELETE", /^\/frentes\/[\w-]+\/(cola|adjuntos)(\/|$)/],
-  ["POST", /^\/nube\/tareas(\/[\w-]+\/(detener|entregar))?$/],
+  ["POST", /^\/nube\/tareas(\/[\w-]+\/(detener|entregar|seguir))?$/],
 ];
 
 export const rutaEnNube = (method: string, path: string): boolean =>

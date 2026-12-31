@@ -83,5 +83,6 @@ async function mandar(ruta: string, cuerpo?: unknown): Promise<Respuesta> {
   }
 }
 export const pedirANube = (repo: string, pedido: string) => mandar("/nube/tareas", { repo, pedido });
+export const seguirEnNube = (id: string, pedido: string) => mandar(`/nube/tareas/${encodeURIComponent(id)}/seguir`, { pedido });
 export const entregarDeNube = (id: string, titulo: string, texto: string) => mandar(`/nube/tareas/${encodeURIComponent(id)}/entregar`, { titulo, texto });
 export const detenerEnNube = (id: string) => mandar(`/nube/tareas/${encodeURIComponent(id)}/detener`);

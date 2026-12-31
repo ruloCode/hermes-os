@@ -120,11 +120,15 @@ def entregar(ident, pedido):
         raise Falla("El servidor ya no tiene esos cambios.")
     if not re.fullmatch(r"[0-9a-f]{40}", base) or not parche or not titulo:
         raise Falla("Esa tarea no tiene cambios para entregar.")
-    rama = f"hermes/{ident}"
     token = permiso_para(repo, {"contents": "write", "pull_requests": "write"})
     destino = pedido.get("rama") or api("GET", f"/repos/{repo}", token)["default_branch"]
-    if destino == rama or destino.startswith("hermes/"):
+    if destino.startswith("hermes/"):
         raise Falla("La rama de destino no sirve.")
+    # Las vueltas de una misma tarea comparten rama y pull request.
+    hilo = pedido.get("hilo") or ident
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", hilo):
+        raise Falla("No existe esa tarea.")
+    rama = f"hermes/{hilo}"
     trabajo = Path(tempfile.mkdtemp(prefix="entrega-", dir=TAREAS))
     try:
         codigo, cambios = trabajo / "repo", trabajo / "cambios"

@@ -11,6 +11,17 @@ hizo. Plan completo: `openspec/changes/nube-propia/`. Diagrama: `docs/nube-propi
 
 Nadie se conecta al servidor: no tiene entradas.
 
+## Una tarea es una conversación
+- `POST /nube/tareas/:id/seguir` (o `sigue` en la tool `cloud_task`) pide otra vuelta. Cada vuelta es una tarea nueva con `sigue`
+  (la anterior) y `hilo` (la primera); `hilosDeNube` las junta. Siempre sigue desde la última, y no con una corriendo.
+- El servidor vuelve al mismo commit base, pone el parche que había y retoma la sesión de Claude (`tareas/<hilo>/sesion`). El
+  parche es siempre el total. Repo, rama e hilo salen de la tarea anterior, nunca del pedido.
+- Todas las vueltas comparten la rama `hermes/<hilo>` y el pull request: entregar otra vez lo actualiza.
+- **Comprobación:** `comprobar` de cada repo en `nube.json` corre al final si hubo cambios, sin la clave de Claude. Si falla, el
+  agente tiene una oportunidad de arreglarlo; el resultado se muestra tal cual y no bloquea la entrega.
+- Las reglas de `AGENTS.md` se le pasan al agente si el repo no tiene `CLAUDE.md`. Si piden aprobación, se detiene y la pide.
+- Caché de dependencias por repo en `/srv/hermes/cache`, nunca compartida entre repos.
+
 ## Entregar en GitHub
 - Solo con el clic del dueño en la vista Nube («Crear pull request»), que muestra y deja corregir título y descripción. Ninguna
   tool de los agentes llega a `POST /nube/tareas/:id/entregar`.
@@ -23,9 +34,10 @@ Nadie se conecta al servidor: no tiene entradas.
 - Prueba: `python3 infra/nube/tarea/prueba_github.py`.
 
 ## Configuración
-- `~/.hermes-os/nube.json`: `{ buzon, sesion, repos: [{ repo, rama? }] }`. `sesion` es la carpeta de la sesión de `az` con
+- `~/.hermes-os/nube.json`: `{ buzon, sesion, repos: [{ repo, rama?, comprobar? }] }`. `sesion` es la carpeta de la sesión de `az` con
   permiso sobre el buzón. Sin ese archivo la vista dice que esta máquina no tiene nube.
-- La lista de repos se valida dos veces: aquí y en el servidor (`/etc/hermes/repos`, la escribe `desplegar.sh`).
+- La lista de repos se valida dos veces: aquí y en el servidor (`/etc/hermes/repos`, la escribe `desplegar.sh`: **desplegar
+  desde un Mac reemplaza la lista con la suya**).
 - Claves: solo la de Claude, en Key Vault (`guardar-clave.sh`). El buzón se abre por identidad, sin llaves.
 
 ## Operar

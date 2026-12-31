@@ -18,6 +18,7 @@ MAX_PARCHE = 400_000
 MAX_A_LA_VEZ = int(os.environ.get("HERMES_TAREAS_A_LA_VEZ", "3"))
 _corriendo = {}  # id → hilo
 _detenidas = set()
+_hilos = set()  # tareas con una vuelta corriendo: dos a la vez se pisarían
 _token = {"valor": "", "hasta": 0.0}
 
 
@@ -198,6 +199,8 @@ def correr(tarea):
     env = {"PATH": os.environ["PATH"], "HOME": "/root", "TAREA_ID": ident, "LIMITE": "30m"}
     if tarea.get("rama"):
         env["RAMA"] = tarea["rama"]
+    if tarea.get("sigue"):
+        env |= {"ANTERIOR": tarea["sigue"], "HILO": tarea["hilo"]}
     tarea |= {"estado": "corriendo", "inicioAt": ahora(), "pasos": []}
     publicar(f"tareas/{ident}.json", tarea)
     p = subprocess.Popen(["hermes-tarea", tarea["repo"], tarea["pedido"]], stdout=log, stderr=subprocess.STDOUT, env=env)
@@ -215,7 +218,7 @@ def correr(tarea):
     fin = {"estado": "detenida" if detenida else "lista" if p.returncode == 0 else "fallo", "finAt": ahora(), "pasos": pasos(salida)}
     try:
         r = json.loads((salida / "resultado.json").read_text())
-        fin |= {k: r.get(k) for k in ("resumen", "archivos", "modelo", "turnos", "base")}
+        fin |= {k: r.get(k) for k in ("resumen", "archivos", "modelo", "turnos", "base", "comprobacion")}
         parche = (salida / "cambios.patch").read_bytes()
         fin |= {"parche": parche[:MAX_PARCHE].decode("utf-8", "replace"), "parcheCortado": len(parche) > MAX_PARCHE}
     except (OSError, ValueError):
@@ -260,7 +263,7 @@ def entregar(ident, crudo):
         return
     publicar(nombre, t | {"pr": {"estado": "enviando", "at": ahora()}})
     r = subprocess.run(["hermes-github", "entregar", ident], capture_output=True, text=True, timeout=900,
-                       input=json.dumps({"repo": t["repo"], "rama": t.get("rama"), "titulo": str(p["titulo"]), "texto": str(p["texto"])}))
+                       input=json.dumps({"repo": t["repo"], "rama": t.get("rama"), "hilo": t.get("hilo"), "titulo": str(p["titulo"]), "texto": str(p["texto"])}))
     if r.stderr:
         print("aviso: entrega", r.stderr[-600:], flush=True)
     try:
@@ -299,8 +302,40 @@ def atender(nombre, crudo):
         vale = ID.match(str(t.get("id", ""))) and nombre == f"pedidos/{t['id']}.json" and all(isinstance(t.get(k), str) for k in ("repo", "pedido"))
     except (ValueError, AttributeError):
         vale = False
-    if vale:
-        en_hilo(t["id"], correr, {k: t.get(k) for k in ("id", "repo", "rama", "pedido", "creadaAt")})
+    if not vale:
+        return
+    t = {k: t.get(k) for k in ("id", "repo", "rama", "pedido", "creadaAt", "sigue")}
+    t["hilo"] = t["id"]
+    if t["sigue"]:
+        try:
+            t |= seguir(t)
+        except (LookupError, OSError, ValueError) as e:
+            motivo = str(e.args[0]) if isinstance(e, LookupError) and e.args else "No pude leer la tarea anterior."
+            return publicar(f"tareas/{t['id']}.json", t | {"estado": "fallo", "finAt": ahora(), "pasos": [], "resumen": motivo})
+    if t["hilo"] in _hilos:
+        return publicar(f"tareas/{t['id']}.json", t | {"estado": "fallo", "finAt": ahora(), "pasos": [], "resumen": "Esa tarea todavía está corriendo."})
+    _hilos.add(t["hilo"])
+    en_hilo(t["id"], correr_uno, t)
+
+
+def seguir(t):
+    """El repo, la rama y el hilo salen de la tarea anterior, no del pedido: así una vuelta no lleva código de un repo a otro."""
+    if not ID.match(str(t["sigue"])):
+        raise LookupError("No existe la tarea anterior.")
+    antes = json.loads(pedir("GET", f"/tareas/{t['sigue']}.json"))
+    if antes.get("repo") != t["repo"]:
+        raise LookupError("La tarea anterior es de otro repo.")
+    hilo = antes.get("hilo") or antes["id"]
+    if not ID.match(str(hilo)):
+        raise LookupError("No existe la tarea anterior.")
+    return {"rama": antes.get("rama"), "hilo": hilo}
+
+
+def correr_uno(tarea):
+    try:
+        correr(tarea)
+    finally:
+        _hilos.discard(tarea["hilo"])
 
 
 def traer_tareas():

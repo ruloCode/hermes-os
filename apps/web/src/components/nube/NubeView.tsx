@@ -5,13 +5,13 @@
 // Todo sale del buzón del servidor; sin noticias recientes se dice, no se supone.
 
 import { useEffect, useRef, useState } from "react";
-import { nubeViva, tareaAbierta, type EstadoTareaNube, type NubeVista, type ServidorNube, type TareaNube } from "@hermes/shared";
+import { hilosDeNube, nubeViva, tareaAbierta, type EstadoTareaNube, type HiloNube, type NubeVista, type ServidorNube, type TareaNube } from "@hermes/shared";
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/Button";
 import { PanelState } from "@/components/ui/PanelState";
 import { ViewHeader } from "@/components/ui/ViewHeader";
 import { Telefonos } from "./Telefonos";
-import { EN_NUBE, detenerEnNube, entregarDeNube, mirarNube, pedirANube, refrescarNube, useNube } from "@/lib/nube-api";
+import { EN_NUBE, detenerEnNube, entregarDeNube, mirarNube, pedirANube, refrescarNube, seguirEnNube, useNube } from "@/lib/nube-api";
 
 type Lista = Extract<NubeVista, { configurada: true }>;
 
@@ -62,7 +62,8 @@ export function NubeView({ active }: { active: boolean }) {
 
   let cuerpo: React.ReactNode;
   if (lista) {
-    const tarea = lista.tareas.find((t) => t.id === elegida) ?? lista.tareas[0];
+    const hilos = hilosDeNube(lista.tareas);
+    const hilo = hilos.find((h) => h.vueltas.some((t) => t.id === elegida)) ?? hilos[0];
     cuerpo = (
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 pb-8">
         {foto.estado === "sin_agente" && <p role="status" className="text-sm text-amber">Hermes no responde. Esto es lo último que vi; la tarea puede seguir en la nube.</p>}
@@ -70,20 +71,20 @@ export function NubeView({ active }: { active: boolean }) {
         <Entrada s={lista.servidor} ahora={lista.ahora} />
         <Telefonos />
         <Pedir lista={lista} alMandar={setElegida} />
-        {tarea ? (
+        {hilo ? (
           <div className="grid min-w-0 gap-x-8 gap-y-6 min-[900px]:grid-cols-[260px_minmax(0,1fr)]">
             <nav aria-label="Tareas en la nube" className="min-w-0">
               <h2 className="mb-2 text-sm font-medium text-text">Tareas</h2>
               <ul className="flex max-h-[60vh] min-[900px]:-mx-2 flex-col gap-0.5 overflow-y-auto max-[899px]:max-h-56">
-                {lista.tareas.map((t) => (
-                  <li key={t.id}>
+                {hilos.map(({ id, vueltas, ultima: t }) => (
+                  <li key={id}>
                     <button
                       type="button"
-                      onClick={() => setElegida(t.id)}
-                      aria-current={t.id === tarea.id ? "true" : undefined}
-                      className={`flex w-full cursor-pointer flex-col gap-0.5 rounded-sm px-2 py-2 text-left transition-colors ${t.id === tarea.id ? "bg-selected" : "hover:bg-hover"}`}
+                      onClick={() => setElegida(id)}
+                      aria-current={id === hilo.id ? "true" : undefined}
+                      className={`flex w-full cursor-pointer flex-col gap-0.5 rounded-sm px-2 py-2 text-left transition-colors ${id === hilo.id ? "bg-selected" : "hover:bg-hover"}`}
                     >
-                      <span className="w-full truncate text-sm text-text">{t.pedido}</span>
+                      <span className="w-full truncate text-sm text-text">{vueltas[0]!.pedido}</span>
                       <span className="flex items-center gap-1.5 text-xs text-text-dim">
                         <Punto estado={t.estado} />
                         {ESTADO[t.estado].texto}, {corto(t.repo)}
@@ -93,7 +94,7 @@ export function NubeView({ active }: { active: boolean }) {
                 ))}
               </ul>
             </nav>
-            <Detalle key={tarea.id} t={tarea} />
+            <Hilo key={hilo.id} h={hilo} />
           </div>
         ) : (
           <PanelState kind="empty" title="Todavía no has pedido nada" hint="Lo que mandes corre en Azure y aparece aquí paso a paso." />
@@ -231,7 +232,81 @@ function Pedir({ lista, alMandar }: { lista: Lista; alMandar: (id: string) => vo
   );
 }
 
-function Detalle({ t }: { t: TareaNube }) {
+/** Una tarea es una conversación: lo de antes queda plegado y lo último se ve completo. */
+function Hilo({ h }: { h: HiloNube }) {
+  const antes = h.vueltas.slice(0, -1);
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      {antes.length > 0 && (
+        <section aria-label="Lo que ya pediste" className="flex flex-col gap-2">
+          {antes.map((t) => (
+            <details key={t.id} className="rounded-sm border border-line px-3 py-2">
+              <summary className="cursor-pointer truncate text-sm text-text-dim">
+                {ESTADO[t.estado].texto}: {t.pedido}
+              </summary>
+              <p className="mt-2 text-sm break-words whitespace-pre-wrap text-text">{t.pedido}</p>
+              {t.resumen && (
+                <div className="mt-2 max-w-[70ch] text-sm break-words text-text-dim">
+                  <Markdown source={t.resumen} />
+                </div>
+              )}
+            </details>
+          ))}
+        </section>
+      )}
+      <Detalle key={h.ultima.id} t={h.ultima} pr={h.pr} />
+      {!tareaAbierta(h.ultima) && h.ultima.pr?.estado !== "enviando" && <Seguir key={`seguir-${h.ultima.id}`} id={h.id} />}
+    </div>
+  );
+}
+
+/** Responderle a la tarea: conserva los cambios y lo que ya se habló. */
+function Seguir({ id }: { id: string }) {
+  const [texto, setTexto] = useState("");
+  const [mandando, setMandando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mandar = async () => {
+    if (mandando || !texto.trim()) return;
+    setMandando(true);
+    setError(null);
+    const r = await seguirEnNube(id, texto);
+    setMandando(false);
+    if (r.ok) setTexto("");
+    else setError(r.error);
+  };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void mandar();
+      }}
+      className="rounded-lg border border-line bg-panel p-3 focus-within:border-line-3"
+    >
+      <label htmlFor="nube-seguir" className="sr-only">Responder a esta tarea</label>
+      <textarea
+        id="nube-seguir"
+        value={texto}
+        rows={2}
+        maxLength={8000}
+        onChange={(e) => setTexto(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            void mandar();
+          }
+        }}
+        placeholder="Responde o pide un ajuste"
+        className="block w-full resize-y bg-transparent px-1 text-base text-text outline-none placeholder:text-text-dim"
+      />
+      <div className="mt-2 flex justify-end">
+        <Button type="submit" size="md" disabled={mandando || !texto.trim()}>{mandando ? "Mandando…" : "Seguir"}</Button>
+      </div>
+      {error && <p role="alert" className="mt-2 px-1 text-sm text-red">{error}</p>}
+    </form>
+  );
+}
+
+function Detalle({ t, pr }: { t: TareaNube; pr?: TareaNube["pr"] }) {
   const abierta = tareaAbierta(t);
   const reloj = useReloj(abierta);
   const [deteniendo, setDeteniendo] = useState(false);
@@ -297,7 +372,19 @@ function Detalle({ t }: { t: TareaNube }) {
         t.estado === "lista" && <p className="text-sm text-text-dim">No cambió ningún archivo.</p>
       )}
 
-      {t.parche && !abierta && t.estado !== "detenida" && <Entrega t={t} />}
+      {t.comprobacion && (
+        <section>
+          <p className="flex items-center gap-2 text-sm text-text">
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${t.comprobacion.ok ? "bg-green" : "bg-red"}`} />
+            {t.comprobacion.ok ? "Las pruebas del repo pasaron" : "Las pruebas del repo fallaron"}
+          </p>
+          {t.comprobacion.salida && (
+            <pre className="mt-2 max-h-64 overflow-auto rounded-sm border border-line bg-panel-2 px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap text-text-dim">{t.comprobacion.salida}</pre>
+          )}
+        </section>
+      )}
+
+      {t.parche && !abierta && t.estado !== "detenida" && <Entrega t={t} previo={pr} />}
 
       <section>
         <h3 className="mb-2 text-sm font-medium text-text">Qué fue haciendo</h3>
@@ -320,7 +407,7 @@ function Detalle({ t }: { t: TareaNube }) {
 }
 
 /** Subir lo hecho a GitHub: el dueño ve y corrige lo que se va a publicar antes de tocar el botón. */
-function Entrega({ t }: { t: TareaNube }) {
+function Entrega({ t, previo }: { t: TareaNube; previo?: TareaNube["pr"] }) {
   const [abierto, setAbierto] = useState(false);
   const [titulo, setTitulo] = useState(() => (t.pedido.split("\n")[0] ?? "").slice(0, 100));
   const [texto, setTexto] = useState(t.resumen ?? "");
@@ -349,8 +436,8 @@ function Entrega({ t }: { t: TareaNube }) {
       {fallo && <p role="alert" className="text-sm text-red">{fallo}</p>}
       {!abierto ? (
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="primary" size="md" onClick={() => setAbierto(true)}>Crear pull request</Button>
-          <p className="text-sm text-text-dim">Todavía no está en GitHub.</p>
+          <Button variant="primary" size="md" onClick={() => setAbierto(true)}>{previo ? "Actualizar pull request" : "Crear pull request"}</Button>
+          <p className="text-sm text-text-dim">{previo ? `Lo último todavía no está en el #${previo.numero}.` : "Todavía no está en GitHub."}</p>
         </div>
       ) : (
         <form

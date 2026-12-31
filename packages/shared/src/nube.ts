@@ -24,6 +24,11 @@ export interface TareaNube {
   turnos?: number;
   parche?: string;
   parcheCortado?: boolean;
+  /** La vuelta anterior de esta misma tarea, y la primera de todas. Sin `hilo`, ella es la primera. */
+  sigue?: string | null;
+  hilo?: string;
+  /** Lo que dio la comprobación del repo al terminar. Sin ella, ese repo no tiene una o no hubo cambios. */
+  comprobacion?: { ok: boolean; comando: string; salida?: string };
   /** La entrega en GitHub, que solo empieza cuando el dueño la aprueba. */
   pr?: EntregaNube;
 }
@@ -57,6 +62,8 @@ export interface ServidorNube {
 export interface RepoNube {
   repo: string;
   rama?: string;
+  /** Lo que se corre en el servidor antes de mostrar los cambios. */
+  comprobar?: string;
 }
 
 export type NubeVista =
@@ -70,6 +77,30 @@ export const NUBE_SIN_NOTICIAS_MS = 60_000;
 export const nubeViva = (s: ServidorNube | null, ahora: number): boolean => !!s && ahora - s.at < NUBE_SIN_NOTICIAS_MS;
 
 export const tareaAbierta = (t: Pick<TareaNube, "estado">): boolean => t.estado === "corriendo" || t.estado === "en_espera";
+
+/** Una tarea con todas sus vueltas, de la primera a la última. */
+export interface HiloNube {
+  id: string;
+  vueltas: TareaNube[];
+  ultima: TareaNube;
+  /** El pull request que ya existe, aunque lo haya abierto una vuelta anterior. */
+  pr?: EntregaNube;
+}
+
+export const hiloDe = (t: Pick<TareaNube, "id" | "hilo">): string => t.hilo ?? t.id;
+
+/** Junta las vueltas de cada tarea. Primero la que se movió de última. El id empieza por la fecha: su orden es el del tiempo. */
+export function hilosDeNube(tareas: TareaNube[]): HiloNube[] {
+  const porHilo = new Map<string, TareaNube[]>();
+  for (const t of tareas) porHilo.set(hiloDe(t), [...(porHilo.get(hiloDe(t)) ?? []), t]);
+  return [...porHilo]
+    .map(([id, suyas]) => {
+      const vueltas = suyas.sort((a, b) => a.id.localeCompare(b.id));
+      const pr = [...vueltas].reverse().find((t) => t.pr?.estado === "listo")?.pr;
+      return { id, vueltas, ultima: vueltas[vueltas.length - 1]!, ...(pr ? { pr } : {}) };
+    })
+    .sort((a, b) => b.ultima.id.localeCompare(a.ultima.id));
+}
 
 /** Motivo por el que no se puede entregar en GitHub, o null si está bien. Título y texto quedan publicados. */
 export function errorDeEntrega(t: Pick<TareaNube, "estado" | "parche" | "pr"> | null, titulo: unknown, texto: unknown): string | null {

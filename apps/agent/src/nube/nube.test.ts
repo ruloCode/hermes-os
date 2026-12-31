@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { NUBE_SIN_NOTICIAS_MS, errorDeEntrega, errorDePedido, nubeViva, tareaAbierta, type ServidorNube } from "@hermes/shared";
+import { NUBE_SIN_NOTICIAS_MS, errorDeEntrega, errorDePedido, hilosDeNube, nubeViva, tareaAbierta, type ServidorNube, type TareaNube } from "@hermes/shared";
 import { leer, leerLista, listar, quitar } from "./buzon.js";
 import { rutaEnNube, toolsApagadas } from "./modo.js";
-import { pedirTarea } from "./routes.js";
+import { pedirTarea, seguirTarea } from "./routes.js";
 
 const repos = [{ repo: "a/b" }];
 
@@ -36,7 +36,7 @@ test("lee la lista de Azure, también vacía", () => {
 });
 
 test("en la nube solo pasan las rutas de la lista; las de la Mac no", () => {
-  const si: [string, string][] = [["GET", "/health"], ["GET", "/frentes/hermes/messages"], ["POST", "/frentes/personales/mensajes"], ["POST", "/frentes/hermes/turno/detener"], ["DELETE", "/frentes/hermes/cola/abc"], ["GET", "/nube"], ["POST", "/nube/tareas"], ["POST", "/nube/tareas/20261228-abc/entregar"], ["OPTIONS", "/mac/open"]];
+  const si: [string, string][] = [["GET", "/health"], ["GET", "/frentes/hermes/messages"], ["POST", "/frentes/personales/mensajes"], ["POST", "/frentes/hermes/turno/detener"], ["DELETE", "/frentes/hermes/cola/abc"], ["GET", "/nube"], ["POST", "/nube/tareas"], ["POST", "/nube/tareas/20261228-abc/entregar"], ["POST", "/nube/tareas/20261228-abc/seguir"], ["OPTIONS", "/mac/open"]];
   const no: [string, string][] = [["POST", "/mac/open"], ["POST", "/tasks"], ["POST", "/v1/chat/completions"], ["GET", "/frentesx"], ["GET", "/finance/summary"], ["POST", "/frentes/hermes/specs/x/aprobar"], ["POST", "/office/runs"], ["GET", "/conectores"], ["PUT", "/frentes/hermes"]];
   for (const [m, p] of si) assert.equal(rutaEnNube(m, p), true, `${m} ${p}`);
   for (const [m, p] of no) assert.equal(rutaEnNube(m, p), false, `${m} ${p}`);
@@ -67,6 +67,32 @@ test("el buzón de carpeta: Hermes escribe en entra/ y lee lo del servidor en sa
   assert.equal(await quitar(c, `pedidos/${r.id}.json`), true);
   assert.equal(await quitar(c, `pedidos/${r.id}.json`), false);
   assert.equal((await pedirTarea(c, "x/y", "arregla esto")).ok, false);
+});
+
+const tarea = (id: string, mas: Partial<TareaNube> = {}): TareaNube => ({ id, repo: "a/b", pedido: "x", estado: "lista", creadaAt: 1, pasos: [], ...mas });
+
+test("las vueltas de una tarea van juntas y conservan su pull request", () => {
+  const pr = { estado: "listo", at: 1, numero: 7 } as const;
+  const h = hilosDeNube([tarea("20260103-c", { hilo: "20260101-a", sigue: "20260101-a" }), tarea("20260102-b"), tarea("20260101-a", { pr })]);
+  assert.deepEqual(h.map((x) => [x.id, x.vueltas.map((t) => t.id), x.ultima.id, x.pr?.numero]), [
+    ["20260101-a", ["20260101-a", "20260103-c"], "20260103-c", 7],
+    ["20260102-b", ["20260102-b"], "20260102-b", undefined],
+  ]);
+});
+
+test("seguir una tarea parte de su última vuelta, y no con una corriendo", async () => {
+  const carpeta = mkdtempSync(join(tmpdir(), "buzon-"));
+  const c = { carpeta, buzon: "", sesion: "", repos: [...repos, { repo: "a/otro" }] };
+  mkdirSync(join(carpeta, "sale", "tareas"), { recursive: true });
+  const publicar = (t: TareaNube) => writeFileSync(join(carpeta, "sale", "tareas", `${t.id}.json`), JSON.stringify(t));
+  publicar(tarea("20260101-aaaa", { rama: "dev" }));
+  publicar(tarea("20260102-bbbb", { hilo: "20260101-aaaa", sigue: "20260101-aaaa", rama: "dev" }));
+  const r = await seguirTarea(c, "20260101-aaaa", "ajusta esto");
+  assert.ok(r.ok);
+  const p = await leer<TareaNube>(c, `pedidos/${r.id}.json`);
+  assert.deepEqual([p?.sigue, p?.hilo, p?.repo, p?.rama], ["20260102-bbbb", "20260101-aaaa", "a/b", "dev"]);
+  assert.match(((await seguirTarea(c, "20260101-aaaa", "otra")) as { error: string }).error, /Espera/);
+  assert.equal((await seguirTarea(c, "no-existe", "x")).ok, false);
 });
 
 test("solo se entrega una tarea terminada, con cambios y una sola vez", () => {

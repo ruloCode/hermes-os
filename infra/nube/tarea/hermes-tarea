@@ -1,5 +1,6 @@
 #!/bin/bash
 # Uso: sudo hermes-tarea dueño/repo "qué hay que hacer"
+# Para seguir una tarea: ANTERIOR=<id de la última> HILO=<id de la primera>. Arranca del mismo código, con los cambios puestos y la misma conversación.
 set -euo pipefail
 repo=${1:?falta dueño/repo}; pedido=${2:?falta el pedido}
 [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "repo inválido"; exit 2; }
@@ -7,7 +8,24 @@ grep -qxF "$repo" /etc/hermes/repos || { echo "$repo no está en /etc/hermes/rep
 id=${TAREA_ID:-$(date -u +%Y%m%d-%H%M%S)-${repo##*/}}
 [[ $id =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "id inválido"; exit 2; }
 dir=/srv/hermes/tareas/$id
-install -d -m 700 "$dir"; install -d -o 1000 -g 1000 "$dir/repo" "$dir/salida"
+hilo=${HILO:-$id}; anterior=${ANTERIOR:-}
+for x in "$hilo" "${anterior:-$id}"; do [[ $x =~ ^[A-Za-z0-9_-]+$ ]] || { echo "id inválido"; exit 2; }; done
+install -d -m 700 "$dir" "/srv/hermes/tareas/$hilo" /srv/hermes/cache
+# La caché es por repo: uno no puede dejarle paquetes a otro.
+sesion=/srv/hermes/tareas/$hilo/sesion; cache=/srv/hermes/cache/${repo/\//__}
+install -d -o 1000 -g 1000 "$dir/repo" "$dir/salida" "$sesion" "$cache"
+
+# De lo anterior solo se usan dos datos, y con forma fija: ese archivo lo escribió un contenedor.
+base=; SESION=; previa=/srv/hermes/tareas/$anterior/salida
+if [ -n "$anterior" ]; then
+  if [ -f "$previa/resultado.json" ] && [ ! -L "$previa/resultado.json" ]; then
+    base=$(jq -r '.base // empty' "$previa/resultado.json"); SESION=$(jq -r '.sesion // empty' "$previa/resultado.json")
+  fi
+  [[ $base =~ ^[0-9a-f]{40}$ ]] || { echo "El servidor ya no tiene los cambios de esa tarea. Pide una nueva."; exit 4; }
+  [[ $SESION =~ ^[0-9a-f-]{36}$ ]] || SESION=
+fi
+export SESION COMPROBAR
+COMPROBAR=$(jq -r --arg r "$repo" '.[$r] // empty' /etc/hermes/comprobar.json 2>/dev/null || true)
 
 # La clave se lee de Key Vault con la identidad de la máquina y se borra con el contenedor.
 boveda=$(cat /etc/hermes/boveda)
@@ -23,14 +41,32 @@ if [[ $permiso == AUTHORIZATION:* ]]; then
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0=$permiso
   con=(-e GIT_CONFIG_COUNT -e GIT_CONFIG_KEY_0 -e GIT_CONFIG_VALUE_0)
 fi
-docker run "${limites[@]}" "${con[@]}" -v "$dir/repo:/repo" hermes-tarea \
-  git clone -q --depth 1 ${RAMA:+--branch "$RAMA"} "https://github.com/$repo.git" /repo
+url=https://github.com/$repo.git
+if [ -n "$base" ]; then
+  docker run "${limites[@]}" "${con[@]}" -v "$dir/repo:/repo" -w /repo hermes-tarea \
+    sh -c 'git init -q && git fetch -q --depth 1 "$0" "$1" && git checkout -q -b tarea FETCH_HEAD' "$url" "$base"
+else
+  docker run "${limites[@]}" "${con[@]}" -v "$dir/repo:/repo" hermes-tarea \
+    git clone -q --depth 1 ${RAMA:+--branch "$RAMA"} "$url" /repo
+fi
 unset permiso GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+# Los cambios que ya había se ponen sin permiso de GitHub en el contenedor.
+if [ -n "$base" ]; then
+  docker run "${limites[@]}" -v "$dir/repo:/repo" -v "$previa:/previa:ro" -w /repo hermes-tarea \
+    sh -c '[ ! -s /previa/cambios.patch ] || git apply --index --binary /previa/cambios.patch'
+fi
 estado=0
 timeout "${LIMITE:-45m}" docker run --name "tarea-$id" "${limites[@]}" \
-  -e CLAUDE_CODE_OAUTH_TOKEN -e PEDIDO -e MODELO -e MAX_TURNOS \
-  -v "$dir/repo:/repo" -v "$dir/salida:/salida" hermes-tarea || estado=$?
+  -e CLAUDE_CODE_OAUTH_TOKEN -e PEDIDO -e MODELO -e MAX_TURNOS -e SESION -e COMPROBAR \
+  -e CLAUDE_CONFIG_DIR=/sesion -e npm_config_cache=/cache/npm -e npm_config_store_dir=/cache/pnpm \
+  -v "$dir/repo:/repo" -v "$dir/salida:/salida" -v "$sesion:/sesion" -v "$cache:/cache" hermes-tarea || estado=$?
 docker rm -f "tarea-$id" >/dev/null 2>&1 || true
 rm -rf "$dir/repo"
+# Si se cortó antes de dejar resultado, lo de la vuelta anterior no se pierde: se puede seguir desde ahí.
+if [ -n "$base" ] && [ ! -e "$dir/salida/resultado.json" ] && [ -f "$previa/cambios.patch" ] && [ ! -L "$previa/cambios.patch" ]; then
+  motivo="Se cortó antes de terminar."; [ "$estado" = 124 ] && motivo="Pasó el límite de tiempo."
+  rm -f "$dir/salida/cambios.patch"; cp -P "$previa/cambios.patch" "$dir/salida/cambios.patch"
+  jq --arg m "$motivo Quedaron los cambios de la vuelta anterior." '{ok: false, resumen: $m, base, sesion, archivos, modelo}' "$previa/resultado.json" > "$dir/salida/resultado.json"
+fi
 echo "$dir/salida"; cat "$dir/salida/resultado.json" 2>/dev/null || echo "sin resultado (código $estado)"
 exit $estado

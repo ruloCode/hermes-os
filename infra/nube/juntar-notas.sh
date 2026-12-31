@@ -13,5 +13,5 @@ if [ "$arbol" != "$(git rev-parse 'mac^{tree}')" ]; then
 fi
 mkdir -p /datos/.hermes-os /datos/repos; cp /entrante/estado/* /datos/.hermes-os/
 unset GIT_DIR GIT_WORK_TREE
-while read -r r; do d=/datos/repos/${r#*/}; [ -d "$d" ] || git clone -q "https://github.com/$r.git" "$d"; done < /entrante/repos
+while read -r r; do d=/datos/repos/${r#*/}; [ -d "$d" ] || GIT_TERMINAL_PROMPT=0 git clone -q "https://github.com/$r.git" "$d" || echo "sin copia para leer: $r (privado)"; done < /entrante/repos
 echo "notas en la nube: $(find /datos/notas -type f | wc -l)"; ls /datos/repos

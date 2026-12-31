@@ -62,6 +62,14 @@ class Entrega(unittest.TestCase):
         self.assertEqual(pedido["repositories"], ["b"])
         self.assertEqual([x.name for x in (T / "tareas").glob("entrega-*")], [])
 
+    def test_otra_vuelta_actualiza_la_misma_rama(self):
+        self.pedir("tarea-0010")
+        otro = self.parche.replace(b"+dos", b"+tres")
+        r = self.pedir("tarea-0011", parche=otro, hilo="tarea-0010")
+        self.assertEqual((r["estado"], r["rama"]), ("listo", "hermes/tarea-0010"), r)
+        self.assertEqual(G(self.origen, "show", "hermes/tarea-0010:a.txt"), "tres")
+        self.assertEqual(self.pedir("tarea-0012", hilo="../main")["estado"], "fallo")
+
     def test_rechaza_lo_que_no_debe(self):
         self.assertIn("lista", self.pedir("tarea-0002", repo="otro/repo")["error"])
         self.assertIn("acceso", self.pedir("tarea-0003", repo="a/sinacceso")["error"])
