@@ -10,6 +10,7 @@ import { hace, plural } from "@/lib/fechas";
 import { editVocabulario, getFicha, syncRepos } from "@/lib/frentes-api";
 import { useFrentes } from "@/state/FrentesProvider";
 import { AgentAvatar } from "./AgentAvatar";
+import { CambiarClave } from "./Candado";
 import { Icon } from "./Icon";
 
 export function FichaView({ frente }: { frente: FrenteResumen }) {
@@ -113,6 +114,19 @@ export function FichaView({ frente }: { frente: FrenteResumen }) {
                 <p className="text-sm leading-relaxed text-text">{ficha.nombresDueno.join(", ")}</p>
                 {ficha.noSoyYo.length > 0 && <p className="mt-1 text-sm text-text-dim">Aquí {ficha.noSoyYo.join(" y ")} es otra persona.</p>}
               </Seccion>
+              {ficha.privado && (
+                <Seccion titulo="Privado">
+                  <p className="max-w-[62ch] text-sm leading-relaxed text-text">
+                    Las conversaciones y los papeles se guardan solo en esta Mac: no van a la base de datos, a tu servidor ni a la memoria de los demás agentes. Para responder, Claude sí lee lo que le mandas.
+                  </p>
+                  {ficha.candado && (
+                    <>
+                      <p className="mt-3 max-w-[62ch] text-sm leading-relaxed text-text">Aquí se abre con tu clave y en el teléfono con tu huella. Se bloquea solo: a los 10 minutos sin uso aquí, y al salir de la app allá.</p>
+                      <CambiarClave />
+                    </>
+                  )}
+                </Seccion>
+              )}
               <Seccion titulo="Hasta dónde llega">
                 <div className="grid gap-6 sm:grid-cols-3">
                   <Lista
@@ -120,10 +134,11 @@ export function FichaView({ frente }: { frente: FrenteResumen }) {
                     items={[
                       ...(ficha.repos.length ? ["Trae lo último de los repos"] : []),
                       ...(ficha.repos.length && ficha.alTerminarJunta ? ["Al terminar cada junta escribe las specs, en una rama que no se sube, y actualiza la nota"] : []),
-                      ...(ficha.proyectos.length ? ["Busca en las notas y las juntas de sus proyectos", "Actualiza la nota del proyecto cuando se lo pides"] : ["Responde y busca en todo lo que Hermes sabe"]),
+                      ...(ficha.proyectos.length ? ["Busca en las notas y las juntas de sus proyectos", "Actualiza la nota del proyecto cuando se lo pides"] : ficha.privado ? ["Lee lo que le adjuntas y lo guarda en su carpeta", "Lleva tus pendientes", ...(ficha.finanzas ? ["Registra en tu libro lo que ya pagaste o decidiste"] : [])] : ["Responde y busca en todo lo que Hermes sabe"]),
                     ]}
                   />
                   {ficha.repos.length > 0 && <Lista titulo="Te pide permiso" items={[...(ficha.alTerminarJunta ? [] : ["Sacar specs de una junta: se lo pides en su tarjeta"]), "Implementar una spec", "Lo que pida la terminal mientras implementa"]} />}
+                  {ficha.finanzas && <Lista titulo="No puede" items={["Mover plata ni entrar a tus bancos"]} />}
                   {ficha.proyectos.length > 0 && <Lista titulo="No puede" items={["Subir ramas ni cambiar código desde la conversación", "Ver lo de otros agentes"]} />}
                 </div>
               </Seccion>

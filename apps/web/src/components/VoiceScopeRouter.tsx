@@ -16,6 +16,7 @@ import type { EnglishSession, FinanceSummary, HabitToday, VocabEntry, Wallet } f
 import { getFinanceSummary, hermesGet, listHabitsToday, listWallets } from "@/lib/hermes";
 import { useVoice } from "./VoiceBusyContext";
 import { useWorkspace } from "@/state/WorkspaceContext";
+import { useCandadoFinanzas } from "@/hooks/useCandadoFinanzas";
 import { money } from "./vida/FinanceSummary";
 import { OWNER, OWNER_LABEL } from "@/lib/owner";
 
@@ -110,7 +111,14 @@ export function VoiceScopeRouter() {
   const slug = selectedProject;
   const name = selectedProjectName;
 
+  const candado = useCandadoFinanzas();
   const refreshVida = useCallback(async (): Promise<string> => {
+    // Bloqueadas, sus cifras no salen hacia la voz.
+    if (candado === "cerrado" || candado === "mirando") {
+      const ctx = `${OWNER_LABEL} está en su página de finanzas y hábitos. Las finanzas están BLOQUEADAS: no des cifras; si pregunta por su plata, dile que escriba su clave en Finanzas.`;
+      setScope({ slug: "vida", name: "Vida", prompt: ctx });
+      return ctx;
+    }
     const [cop, usd, habits, wallets] = await Promise.all([
       getFinanceSummary(undefined, "COP"),
       getFinanceSummary(undefined, "USD"),
@@ -120,7 +128,7 @@ export function VoiceScopeRouter() {
     const ctx = buildVidaContext(cop, usd, habits, wallets);
     setScope({ slug: "vida", name: "Vida", prompt: ctx });
     return ctx;
-  }, [setScope]);
+  }, [setScope, candado]);
 
   const refreshIngles = useCallback(async (): Promise<string> => {
     const [sessions, vocab] = await Promise.all([
@@ -150,7 +158,7 @@ export function VoiceScopeRouter() {
   const prevKeyRef = useRef<string>("");
   const wasConnected = useRef(false);
   useEffect(() => {
-    const key = inVida ? "vida" : inIngles ? "ingles" : (slug ?? "");
+    const key = inVida ? `vida-${candado}` : inIngles ? "ingles" : (slug ?? "");
     const prev = prevKeyRef.current;
     prevKeyRef.current = key;
     if (!connected) {
@@ -177,7 +185,7 @@ export function VoiceScopeRouter() {
         "[Scope] El usuario salió del proyecto: ahora está en la vista general, sin proyecto enfocado.",
       );
     }
-  }, [connected, inVida, inIngles, slug, name, refreshVida, refreshIngles, sendContextualUpdate]);
+  }, [connected, inVida, candado, inIngles, slug, name, refreshVida, refreshIngles, sendContextualUpdate]);
 
   return null;
 }

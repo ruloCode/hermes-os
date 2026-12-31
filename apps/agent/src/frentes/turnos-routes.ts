@@ -4,6 +4,7 @@ import { streamSSE } from "hono/streaming";
 import { chatModel } from "../agent/models.js";
 import { AdjuntoInvalido, adjuntosDelTurno } from "./adjuntos.js";
 import { origenDe } from "../finance/guard.js";
+import { finanzasCerradas, tapado, taparEstado, taparEvento } from "./candado.js";
 import { turnos } from "./correr.js";
 import { getFrente } from "./store.js";
 
@@ -15,8 +16,13 @@ export function mountTurnosRoutes(app: Hono): void {
       // Una escritura a la vez, en orden; la foto sale antes que cualquier evento.
       let fila: Promise<unknown> = Promise.resolve();
       const mandar = (data: unknown) => (fila = fila.then(() => stream.writeSSE({ data: JSON.stringify(data) })).catch(() => undefined));
-      void mandar({ todos: turnos.estados() });
-      const callar = turnos.oir((frente, ev) => void mandar({ frente, ev }));
+      // Se mira en cada evento: el pase puede vencer con la conexión abierta.
+      const cerrado = (id: string) => tapado(c, getFrente(id));
+      void mandar({ todos: Object.fromEntries(Object.entries(turnos.estados()).map(([id, e]) => [id, cerrado(id) ? taparEstado(e) : e])) });
+      const callar = turnos.oir((frente, ev) => {
+        const sale = cerrado(frente) ? taparEvento(ev) : ev;
+        if (sale) void mandar({ frente, ev: sale });
+      });
       const latido = setInterval(() => void mandar({ latido: true }), 20_000);
       await new Promise<void>((listo) => stream.onAbort(listo));
       clearInterval(latido);
@@ -34,7 +40,7 @@ export function mountTurnosRoutes(app: Hono): void {
       const adj = await adjuntosDelTurno(f.id, b.adjuntos);
       if (!texto && !adj) return c.json({ ok: false, error: "El mensaje está vacío." }, 400);
       const modelo = chatModel(b.modelo);
-      const desde = origenDe((h) => c.req.header(h));
+      const desde = origenDe((h) => c.req.header(h), finanzasCerradas(c));
       const error = turnos.enviar(f.id, { id: b.id, texto, adjuntos: adj?.adjuntos ?? [], ts: new Date().toISOString(), ...(modelo ? { modelo } : {}), ...(desde ? { desde } : {}) });
       return c.json(error ? { ok: false, error } : { ok: true });
     } catch (err) {

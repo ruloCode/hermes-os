@@ -13,6 +13,7 @@ import { mkdir, open, readFile, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { MERCHANT_RULES_VERSION, merchantCategory, merchantId, type Budget, type Transaction, type Wallet } from "@hermes/shared";
 import { HERMES_HOME } from "../home.js";
+import { isTaxRow } from "./gmf.js";
 
 export interface LedgerTx extends Transaction {
   local_key: string;
@@ -24,6 +25,8 @@ export interface LedgerTx extends Transaction {
   /** Quién puso la categoría, si se sabe: una regla se puede recalcular, la del dueño no se toca. */
   category_by?: "rule" | "owner";
   machine?: string | null;
+  /** 4x1000 que cobró el banco aparte (gmf.ts): baja el saldo, no cambia `amount`. */
+  tax?: number;
 }
 
 export interface LedgerWallet extends Wallet {
@@ -115,10 +118,11 @@ const cents = (n: number) => Math.round(n * 100) / 100;
  * dueño dijo cuánto tenía: ese saldo ya lo incluye.
  */
 export function applyToWallet(l: Ledger, tx: LedgerTx, sign: 1 | -1): LedgerWallet | null {
+  if (isTaxRow(tx)) return null;
   const w = findWallet(l.wallets, tx.account);
   if (!w || w.currency !== tx.currency) return null;
   if (Date.parse(tx.occurred_at ?? tx.created_at) < Date.parse(w.calibrated_at)) return null;
-  w.balance = cents(w.balance + sign * (tx.kind === "expense" ? -tx.amount : tx.amount));
+  w.balance = cents(w.balance + sign * (tx.kind === "expense" ? -tx.amount - (tx.tax ?? 0) : tx.amount));
   w.updated_at = new Date().toISOString();
   return w;
 }

@@ -9,15 +9,18 @@ import { Copiar } from "@/components/Copiar";
 import { Markdown } from "@/components/Markdown";
 import { EnProceso } from "@/components/juntas/JuntasView";
 import { dia, hace, hora, plural } from "@/lib/fechas";
+import { cerrarCandado } from "@/lib/candado-api";
 import { deshacerNota, sacarSpecs } from "@/lib/frentes-api";
 import { useFrentes } from "@/state/FrentesProvider";
 import { useJuntas } from "@/state/JuntasProvider";
 import { useWorkspace } from "@/state/WorkspaceContext";
 import { Creadas, Creando, Enviados } from "./Adjuntos";
 import { AgentAvatar } from "./AgentAvatar";
+import { Candado } from "./Candado";
 import { Compositor } from "./Compositor";
 import { FichaView } from "./FichaView";
 import { Icon } from "./Icon";
+import { Pendientes } from "./Pendientes";
 import { Permisos } from "./Permisos";
 import { Proceso } from "./Proceso";
 import { ESTADO, SpecsView } from "./SpecsView";
@@ -44,6 +47,7 @@ export function FrenteView() {
   const conArchivos = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
 
   if (!activo) return null;
+  if (f.bloqueado) return <Candado key={activo.id} frente={activo} />;
   if (f.panel.view === "ficha") return <FichaView key={activo.id} frente={activo} />;
   if (f.panel.view === "specs") return <SpecsView key={activo.id} frente={activo} />;
   return (
@@ -86,6 +90,12 @@ export function FrenteView() {
             Specs{activo.porRevisar > 0 && <span className="text-text"> ({activo.porRevisar} por revisar)</span>}
           </button>
         )}
+        {activo.candado && (
+          <button type="button" onClick={cerrarCandado} className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm px-3 text-sm text-text-dim transition-colors hover:bg-hover hover:text-text">
+            <Icon name="candado" size={16} />
+            Bloquear
+          </button>
+        )}
         <button
           type="button"
           onClick={() => f.setPanel({ view: "ficha" })}
@@ -94,6 +104,7 @@ export function FrenteView() {
           Ficha<span className="max-[599px]:sr-only"> del agente</span>
         </button>
       </header>
+      {activo.pendientes && <Pendientes key={`p-${activo.id}`} frente={activo} />}
       <Hilo key={activo.id} activo={activo} />
       <Pie />
     </div>
@@ -254,7 +265,11 @@ function Vacio({ activo }: { activo: FrenteResumen }) {
       <p className="max-w-[46ch] text-sm leading-relaxed text-text-dim">
         {activo.proyectos.length
           ? `Conoce ${activo.proyectos.length === 1 ? activo.proyectos[0].name : plural(activo.proyectos.length, "proyecto", "proyectos")}: sus notas, sus juntas y sus repos. Pregúntale en qué quedaron o díctale lo que necesitas.`
-          : "Para todo lo que no es de un agente en particular. Escríbele o díctale lo que necesitas."}
+          : activo.candado
+            ? "Pregúntale qué pagar ahora, cuánto puedes gastar o cómo va el plan. Cuéntale lo que ya pagaste y lo anota."
+            : activo.pendientes
+            ? "Pásale tus papeles o cuéntale qué pasó. Lo que te quede por hacer aparece arriba, a la vista."
+            : "Para todo lo que no es de un agente en particular. Escríbele o díctale lo que necesitas."}
       </p>
     </div>
   );

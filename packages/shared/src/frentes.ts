@@ -49,6 +49,14 @@ export interface Frente {
   servidor?: FrenteServidor;
   /** Cómo debe comportarse este agente, en palabras del dueño (un tutor, un entrenador…). */
   instrucciones?: string;
+  /** Lo que se habla aquí no sale de esta máquina (frentes/privado.ts). */
+  privado?: boolean;
+  /** Pide la huella (teléfono) o la clave (web) para abrirlo. Siempre es privado (frentes/candado.ts). */
+  candado?: boolean;
+  /** Lleva la plata del dueño: ve el libro y puede cambiarlo (finance/agente.ts). */
+  finanzas?: boolean;
+  /** Lleva una lista de pendientes a la vista (frentes/pendientes.ts). */
+  pendientes?: boolean;
   /** Convertir cada junta en specs sin que lo pidan. */
   alTerminarJunta: boolean;
 }
@@ -104,6 +112,10 @@ export function normalizeFrentes(raw: unknown): Frente[] {
         .filter((r) => r.ruta && /^[\w./-]+$/.test(r.base) && !r.base.startsWith("-")),
       ...(servidor ? { servidor } : {}),
       ...(instrucciones ? { instrucciones } : {}),
+      ...(o.privado === true || o.candado === true ? { privado: true } : {}),
+      ...(o.candado === true ? { candado: true } : {}),
+      ...(o.finanzas === true ? { finanzas: true } : {}),
+      ...(o.pendientes === true ? { pendientes: true } : {}),
       alTerminarJunta: o.alTerminarJunta === true,
     });
   }
@@ -259,6 +271,10 @@ export interface FrenteResumen {
   repos: { total: number; alDia: number; fallan: number; fetchedAt: string | null; actualizando: boolean };
   /** Hay una junta convirtiéndose en specs ahora. */
   escribiendo: string | null;
+  /** Solo si lleva pendientes. */
+  pendientes?: { abiertos: number; aprietan: number; sigue: string | null };
+  /** Solo si tiene candado. Cerrado, ni lo último ni lo que sigue viajan. */
+  candado?: "abierto" | "cerrado";
 }
 
 export interface FrenteFicha extends Frente {

@@ -15,6 +15,7 @@ const PATHS = {
   cuadricula: <><rect x="4.5" y="4.5" width="6" height="6" rx="1.2" /><rect x="13.5" y="4.5" width="6" height="6" rx="1.2" /><rect x="4.5" y="13.5" width="6" height="6" rx="1.2" /><path d="M16.5 13.5v6M13.5 16.5h6" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   puntos: <><circle cx="6" cy="12" r=".9" /><circle cx="12" cy="12" r=".9" /><circle cx="18" cy="12" r=".9" /></>,
+  candado: <><rect x="5" y="11" width="14" height="9" rx="2.200" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
   cerrar: <path d="M6 6l12 12M18 6 6 18" />,
   bien: <path d="m5 12.5 4.5 4.5L19 7.5" />,
   abajo: <path d="m7 10 5 5 5-5" />,

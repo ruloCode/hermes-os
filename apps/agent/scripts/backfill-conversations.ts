@@ -10,6 +10,7 @@
  *
  * Uso: pnpm backfill:conversations
  */
+import { esPrivada } from "../src/frentes/privado.js";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { REPO_ROOT, env } from "../src/env.js";
@@ -36,6 +37,7 @@ interface Row {
 }
 
 function toRows(project: string, msgs: StoredMessage[], chatId: string | null): Row[] {
+  if (esPrivada(project)) return [];
   return msgs
     .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
     .map((m) => ({

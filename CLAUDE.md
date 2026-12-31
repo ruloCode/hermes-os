@@ -37,6 +37,7 @@ Este archivo es un ÍNDICE: lo que se carga en cada sesión. El detalle de cada 
 | Hermes Phone, compañero y juntas desde el teléfono | `docs/contexto/hermes-phone.md` | /phone/ws, avisos, foco, finanzas desde avisos, compañero |
 | Acceso remoto y app Expo (heredada) | `docs/contexto/movil-expo-y-acceso-remoto.md` | túnel, JWT, subida por partes, jobs durables |
 | Upwork desde Gmail | `docs/contexto/upwork.md` | Gmail readonly, puntaje de ofertas, borradores |
+| Finanzas: deudas, «puedes gastar» y freno de compras | `docs/contexto/finanzas.md` | /finanzas, deudas, pagos pendientes, próximo movimiento |
 | TeKer IA | `docs/contexto/teker-ia.md` | tool teker_ia y su chat |
 | Linear y tablero de tareas | `docs/contexto/linear-y-tareas.md` | issues, Copy prompt, ejecutar, triage de accionables |
 | Estudio (contenido) | `docs/contexto/estudio.md` | /estudio: piezas, etapas, teleprompter, voz en off, edición |

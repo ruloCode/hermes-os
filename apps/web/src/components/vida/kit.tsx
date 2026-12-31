@@ -43,7 +43,7 @@ export function StatStrip({ children, cols = 4 }: { children: ReactNode; cols?: 
     <div className="@container">
       <div
         className={`grid grid-cols-2 gap-x-8 gap-y-5 ${
-          cols === 4 ? "@2xl:grid-cols-4" : "@lg:grid-cols-3"
+          cols === 4 ? "@4xl:grid-cols-4" : "@lg:grid-cols-3"
         }`}
       >
         {children}

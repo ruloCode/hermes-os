@@ -5,9 +5,12 @@
 // Los turnos en curso viven aquí, no en la vista: cambiar de agente o de
 // pantalla no corta una respuesta a medias.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { TURNO_VACIO, aplicarEvento, respondiendo, type Adjunto, type EstadoTurno, type EventoTurno, type FrenteMessage, type FrenteResumen, type FrenteSpec, type TurnoVivo } from "@hermes/shared";
 import { adelantarEnCola, borrarAdjunto, detenerTurno, enviarMensaje, getFrentes, getMessages, getSpecs, quitarDeCola, reintentarTurno, seguirCola, subirAdjunto, urlTurnos, type AvisoTurno } from "@/lib/frentes-api";
+import { usePathname } from "next/navigation";
+import { oirPase, paseActual, ponerPase } from "@/lib/candado";
+import { seguirAbierto } from "@/lib/candado-api";
 import { uuid } from "@/lib/hermes";
 import { useWorkspace } from "./WorkspaceContext";
 
@@ -28,6 +31,8 @@ interface Frentes {
   list: FrenteResumen[];
   loaded: boolean;
   active: FrenteResumen | null;
+  /** El agente abierto pide su clave. */
+  bloqueado: boolean;
   open: (id: string, panel?: FrentePanel) => void;
   panel: FrentePanel;
   setPanel: (p: FrentePanel) => void;
@@ -82,6 +87,9 @@ const CUADRO_MS = 40;
 /** Igual que ADJUNTOS_POR_MENSAJE en el agente. */
 const MAX_ADJUNTOS = 10;
 const POLL_MS = 15_000;
+/** Con uso, el candado se renueva como mucho a este ritmo. */
+const RENOVAR_MS = 60_000;
+const sinPase = () => null;
 
 export function FrentesProvider({ children }: { children: React.ReactNode }) {
   const ws = useWorkspace();
@@ -101,6 +109,9 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
   const id = active?.id ?? null;
   const idRef = useRef(id);
   idRef.current = id;
+  const pase = useSyncExternalStore(oirPase, paseActual, sinPase);
+  const llave = pase?.pase ?? null;
+  const bloqueado = !!active?.candado && !llave;
 
   useEffect(() => {
     try {
@@ -113,8 +124,11 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const loadMessages = useCallback(async (frente: string) => {
+    const antes = paseActual()?.pase;
     try {
       const [msgs, sp] = await Promise.all([getMessages(frente), getSpecs(frente).catch(() => null)]);
+      // Se bloqueó mientras llegaba: no se guarda nada de lo que traía.
+      if (antes && antes !== paseActual()?.pase) return false;
       setById((m) => ({ ...m, [frente]: msgs }));
       if (sp) setSpecsDe((m) => ({ ...m, [frente]: sp }));
       return true;
@@ -124,8 +138,12 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refresh = useCallback(() => {
+    const antes = paseActual()?.pase;
     void getFrentes()
       .then((l) => {
+        if (antes !== paseActual()?.pase) return;
+        // El agente ya no reconoce el pase (venció o se reinició).
+        if (antes && l.some((f) => f.candado === "cerrado")) ponerPase(null);
         setList(l);
         setLoaded(true);
       })
@@ -145,11 +163,50 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   useEffect(() => {
-    if (id) void loadMessages(id);
-  }, [id, loadMessages]);
+    if (id && !bloqueado) void loadMessages(id);
+  }, [id, bloqueado, loadMessages]);
+
+  const turnosRef = useRef(turnos);
+
+  // ── Candado ─────────────────────────────────────────────────────────────
+  // Al abrir se trae todo; al cerrar no queda nada de lo hablado en la ventana.
+  const conCandado = useRef(new Set<string>());
+  for (const x of list) if (x.candado) conCandado.current.add(x.id);
+  const estuvoAbierto = useRef(false);
+  useEffect(() => {
+    if (llave) {
+      estuvoAbierto.current = true;
+      refresh();
+    } else if (estuvoAbierto.current) {
+      const sin = <T,>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).filter(([k]) => !conCandado.current.has(k)));
+      setById(sin);
+      setTurnos((t) => (turnosRef.current = sin(t)));
+      setPanel({ view: "chat" });
+      setList((l) => l.map((x) => (x.candado ? { ...x, candado: "cerrado", ultimo: null, ...(x.pendientes ? { pendientes: { ...x.pendientes, sigue: null } } : {}) } : x)));
+    }
+  }, [llave, refresh]);
+  const vence = pase?.vence;
+  useEffect(() => {
+    if (!vence) return;
+    const t = setTimeout(() => ponerPase(null), Math.max(0, vence - Date.now()));
+    return () => clearTimeout(t);
+  }, [vence]);
+  const enFinanzas = usePathname() === "/finanzas";
+  const enUso = (!!active?.candado || enFinanzas) && !!llave;
+  useEffect(() => {
+    if (!enUso) return;
+    let ultimo = Date.now();
+    const uso = () => {
+      if (Date.now() - ultimo < RENOVAR_MS) return;
+      ultimo = Date.now();
+      void seguirAbierto();
+    };
+    const que = ["pointerdown", "keydown", "wheel"] as const;
+    for (const e of que) window.addEventListener(e, uso, { passive: true });
+    return () => que.forEach((e) => window.removeEventListener(e, uso));
+  }, [enUso]);
 
   // ── Turnos: corren en el agente; aquí se siguen ─────────────────────────
-  const turnosRef = useRef(turnos);
   const listRef = useRef(list);
   listRef.current = list;
   const algoCorre = Object.values(turnos).some(respondiendo);
@@ -186,7 +243,7 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
           ];
           setById((m) => (m[frente] ? { ...m, [frente]: [...m[frente], ...suya] } : m));
           void loadMessages(frente);
-          if (!ev.detenido) avisar(listRef.current.find((x) => x.id === frente)?.nombre, t.respuesta);
+          if (!ev.detenido) avisar(listRef.current.find((x) => x.id === frente)?.nombre, conCandado.current.has(frente) ? "" : t.respuesta);
         }
       }
       poner(next);
@@ -216,7 +273,8 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
       clearTimeout(otra);
       if (cuadro) (clearTimeout(cuadro), pintar());
     };
-  }, [oyendo, loadMessages]);
+    // El pase va en la dirección: al abrir o cerrar el candado se conecta de nuevo.
+  }, [oyendo, loadMessages, llave]);
 
   const { showPanel } = ws;
   const open = (next: string, p: FrentePanel = { view: "chat" }) => {
@@ -289,7 +347,7 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
       const next = { ...b, [frente]: text };
       if (!text) delete next[frente];
       try {
-        localStorage.setItem(BORRADORES_KEY, JSON.stringify(next));
+        localStorage.setItem(BORRADORES_KEY, JSON.stringify(Object.fromEntries(Object.entries(next).filter(([k]) => !conCandado.current.has(k)))));
       } catch {
         /* vale solo para esta vez */
       }
@@ -338,10 +396,11 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
       list,
       loaded,
       active,
+      bloqueado,
       open,
       panel,
       setPanel,
-      messages: id ? (byId[id] ?? null) : null,
+      messages: id && !bloqueado ? (byId[id] ?? null) : null,
       turno: (id && turnos[id]?.turno) || null,
       cola: (id && turnos[id]?.cola) || SIN_COLA,
       turnos,
@@ -365,7 +424,7 @@ export function FrentesProvider({ children }: { children: React.ReactNode }) {
       setModelo,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, loaded, active, panel, byId, specsDe, turnos, fallos, borradores, adjuntos, modelos, id, refresh, showPanel],
+    [list, loaded, active, bloqueado, panel, byId, specsDe, turnos, fallos, borradores, adjuntos, modelos, id, refresh, showPanel],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

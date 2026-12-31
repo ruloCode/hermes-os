@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
+import { useCandadoFinanzas } from "./useCandadoFinanzas";
 import type { Budget, Currency, FinanceSummary, FxRate, Goal, HabitToday, Transaction, Wallet } from "@hermes/shared";
 import {
   checkinHabit,
@@ -45,8 +46,25 @@ export function useVida() {
   const [goals, setGoals] = useState<Goal[]>([]);
   const [online, setOnline] = useState(false);
 
+  // Con candado y sin clave, de la plata no se pide ni se guarda nada.
+  const candado = useCandadoFinanzas();
+  const conPlata = candado === "sin" || candado === "abierto";
+  const ver = useRef(conPlata);
+  ver.current = conPlata;
+
   const load = useCallback(async () => {
     try {
+      if (!conPlata) {
+        setSummary(null);
+        setPrevSummary(null);
+        setTransactions([]);
+        setBudgets([]);
+        setWallets([]);
+        const [h, g] = await Promise.all([listHabitsToday(), listGoals("active")]);
+        setHabits(h);
+        setGoals(g);
+        return;
+      }
       const [s, prev, txs, b, w, rate, h, g] = await Promise.all([
         // combined: el hero muestra el gran total del mes (COP+USD a TRM).
         getFinanceSummary(undefined, currency, true),
@@ -61,6 +79,8 @@ export function useVida() {
         listHabitsToday(),
         listGoals("active"),
       ]);
+      // Se bloqueó mientras llegaba.
+      if (!ver.current) return;
       setSummary(s);
       setPrevSummary(prev);
       setTransactions(txs);
@@ -73,7 +93,7 @@ export function useVida() {
     } catch {
       setOnline(false);
     }
-  }, [currency]);
+  }, [currency, conPlata]);
 
   useEffect(() => {
     void load();

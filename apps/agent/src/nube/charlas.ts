@@ -12,6 +12,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { FRENTE_GENERAL } from "@hermes/shared";
 import { DATA_DIR, getConversation, recibir, type StoredMessage } from "../conversations.js";
+import { esPrivada } from "../frentes/privado.js";
 import { loadFrentes, readJson, writeJson } from "../frentes/store.js";
 import { dejar, leer, leerConfig, listar, type NubeConfig } from "./buzon.js";
 import { enNube } from "./modo.js";
@@ -62,7 +63,7 @@ async function reglas(): Promise<Reglas | null> {
   if (enNube()) return { ids: loadFrentes().map((f) => f.id), saltar: null };
   try {
     const c = JSON.parse(await readFile(join(homedir(), ".hermes-os", "nube-notas.json"), "utf8")) as { saltar?: string; agentes?: string[] };
-    return c.saltar ? { ids: [FRENTE_GENERAL, ...(c.agentes ?? [])], saltar: new RegExp(c.saltar, "i") } : null;
+    return c.saltar ? { ids: [FRENTE_GENERAL, ...(c.agentes ?? [])].filter((id) => !esPrivada(conv(id))), saltar: new RegExp(c.saltar, "i") } : null;
   } catch {
     return null;
   }

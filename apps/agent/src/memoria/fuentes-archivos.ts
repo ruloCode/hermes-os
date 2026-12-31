@@ -8,6 +8,7 @@ import { join, relative } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import matter from "gray-matter";
 import { conversationLocalKey, type StoredMessage } from "../conversations.js";
+import { esPrivada } from "../frentes/privado.js";
 import { HERMES_HOME } from "../home.js";
 import { leerRecuerdos, recuerdosPath } from "./recuerdos.js";
 import { allCollectors, memoryToSourceDoc, MIN_CHAT_CHARS, type SourceCollector, type SourceDoc } from "./sources.js";
@@ -93,6 +94,7 @@ export async function leerCharlas(dataDir: string, exportaciones: string): Promi
   for (const abs of await recorrer(raiz, ".json")) {
     const partes = relative(raiz, abs).split("/");
     const project = partes[0] === "archive" ? partes[1]! : partes[0]!.replace(/\.json$/, "");
+    if (esPrivada(project)) continue;
     const lista = JSON.parse(await readFile(abs, "utf8")) as StoredMessage[];
     if (!Array.isArray(lista)) continue;
     for (const m of lista) sumar({ key: conversationLocalKey(project, m), role: m.role, content: m.content, ts: m.ts, project });

@@ -13,29 +13,33 @@ import { finishDictation } from "./dictation.js";
 import { aprobar, descartar, pedirCambio, subir } from "./decidir.js";
 import { escribiendoEn, juntasConSpecs, specsDeJunta } from "./junta-specs.js";
 import { deshacerEstado } from "./nota.js";
+import { tapado } from "./candado.js";
+import { resumenPendientes } from "./pendientes.js";
 import { changeDocs, frenteChanges } from "./openspec.js";
 import { STALE_MS, isSyncing, repoStates, syncFrente } from "./repos.js";
 import { getSpec, listSpecs } from "./specs.js";
 import { editVocabulary, getFrente, loadFrentes, ownerNamesFor, vocabularyOf } from "./store.js";
 
-async function resumen(f: Frente): Promise<FrenteResumen> {
-  const [repos, ultimo, specs, projects] = await Promise.all([repoStates(f.id), lastOf(f), listSpecs(f.id), readProjects()]);
+async function resumen(f: Frente, cerrado: boolean): Promise<FrenteResumen> {
+  const [repos, ultimo, specs, projects, pendientes] = await Promise.all([repoStates(f.id), lastOf(f), listSpecs(f.id), readProjects(), resumenPendientes(f)]);
   const times = repos.map((r) => r.fetchedAt).filter((t): t is string => !!t).sort();
   return {
     id: f.id,
     nombre: f.nombre,
     avatar: f.avatar,
     proyectos: f.proyectos.map((slug) => ({ slug, name: projects.find((p) => p.slug.toLowerCase() === slug.toLowerCase())?.name ?? slug })),
-    ultimo,
+    ultimo: cerrado ? null : ultimo,
     porRevisar: specs.filter((s) => s.estado === "pendiente").length,
     // La hora que se muestra es la del repo MÁS viejo: «al día» vale para todos.
     repos: { total: repos.length, alDia: repos.filter((r) => r.ok).length, fallan: repos.filter((r) => !r.ok).length, fetchedAt: times[0] ?? null, actualizando: isSyncing(f.id) },
     escribiendo: escribiendoEn(f.id),
+    ...(pendientes ? { pendientes: cerrado ? { ...pendientes, sigue: null } : pendientes } : {}),
+    ...(f.candado ? { candado: cerrado ? ("cerrado" as const) : ("abierto" as const) } : {}),
   };
 }
 
 export function mountFrentesRoutes(app: Hono): void {
-  app.get("/frentes", async (c) => c.json(await Promise.all(loadFrentes().map(resumen))));
+  app.get("/frentes", async (c) => c.json(await Promise.all(loadFrentes().map((f) => resumen(f, tapado(c, f))))));
 
   // Juntas de todos los frentes. Va antes de /frentes/:id.
   app.get("/frentes/juntas", async (c) => {

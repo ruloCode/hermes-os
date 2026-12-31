@@ -17,6 +17,7 @@ import { UiHandsChip } from "@/components/shell/UiHandsChip";
 import { VoiceDock } from "@/components/shell/VoiceDock";
 import { useOrbState } from "@/components/voice/orbState";
 import { useHermesData } from "@/hooks/useHermesData";
+import { paseActual } from "@/lib/candado";
 import { useConectores } from "@/lib/conectores";
 import { OWNER } from "@/lib/owner";
 import { EN_NUBE } from "@/lib/nube-api";
@@ -41,11 +42,16 @@ const TEMAS = { system: "Sistema", light: "Claro", dark: "Oscuro" } as const;
 
 const iniciales = OWNER.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? "").join("");
 
+/** Sin pase en esta ventana, aunque la lista venga de cuando lo había. */
+const cerrado = (x: FrenteResumen) => !!x.candado && !paseActual();
+
 /** Lo último de cada agente en una línea. */
 function resumen(x: FrenteResumen, t?: EstadoTurno): string {
   if (respondiendo(t)) return t!.cola.length ? `Respondiendo, ${t!.cola.length} en cola` : "Respondiendo…";
   if (x.escribiendo) return "Escribiendo specs…";
   if (x.porRevisar) return "Specs por revisar";
+  if (cerrado(x)) return "Bloqueado";
+  if (x.pendientes?.sigue) return x.pendientes.sigue;
   return x.ultimo?.texto ?? "Escríbele cuando quieras";
 }
 
@@ -203,7 +209,7 @@ export function AgentSidebar({
                 type="button"
                 onClick={() => abrir(x.id)}
                 aria-current={activo(x) ? "page" : undefined}
-                aria-label={ancha ? undefined : `${x.nombre}${x.porRevisar ? `, ${x.porRevisar} por revisar` : ""}`}
+                aria-label={ancha ? undefined : `${x.nombre}${x.porRevisar ? `, ${x.porRevisar} por revisar` : ""}${x.pendientes?.aprietan ? `, ${x.pendientes.aprietan} para hoy o mañana` : ""}`}
                 title={ancha ? undefined : `${x.nombre}: ${resumen(x, f.turnos[x.id])}`}
                 className={`flex cursor-pointer items-center rounded-lg text-left transition-colors ${ancha ? "w-full gap-2.5 px-2 py-2" : "h-[54px] w-[54px] justify-center"} ${
                   activo(x) ? "bg-selected" : "hover:bg-hover"
@@ -211,7 +217,7 @@ export function AgentSidebar({
               >
                 <span className="relative shrink-0">
                   <AgentAvatar kind={x.avatar} size={ancha ? 40 : 38} />
-                  {x.porRevisar > 0 && <Punto />}
+                  {x.porRevisar > 0 ? <Punto /> : !!x.pendientes?.aprietan && <Punto clase="bg-amber" />}
                 </span>
                 {ancha && (
                   <span className="min-w-0 flex-1">

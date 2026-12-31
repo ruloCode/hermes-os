@@ -79,7 +79,7 @@ const correr: Correr = async (frente, m, directo, signal) => {
       if (r.finalText) emitir({ k: "texto", d: (texto = r.finalText) });
     }
     await ideas.terminar();
-    reviewTurnInBackground({ userText: m.texto, assistantText: texto, tools: pasos, source: "chat", sourceRef: r.sdkSessionId });
+    if (!front.frente.privado) reviewTurnInBackground({ userText: m.texto, assistantText: texto, tools: pasos, source: "chat", sourceRef: r.sdkSessionId });
   } finally {
     imagenes.cerrar();
   }

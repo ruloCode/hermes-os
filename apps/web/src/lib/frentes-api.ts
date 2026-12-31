@@ -1,7 +1,7 @@
 // Cliente de los frentes (`/frentes*`): barra, conversación, ficha y dictado.
 
-import type { Adjunto, Correccion, EstadoTurno, EventoTurno, MensajeEnCola, FrenteFicha, FrenteMessage, FrenteResumen, FrenteSpec, MeetingSummary, RepoState } from "@hermes/shared";
-import { hermesFetch, hermesGet, hermesPost, sseUrl } from "./hermes";
+import type { Adjunto, Correccion, EstadoTurno, EventoTurno, MensajeEnCola, FrenteFicha, FrenteMessage, FrenteResumen, FrenteSpec, MeetingSummary, Pendiente, CambioPendiente, RepoState } from "@hermes/shared";
+import { hermesFetch, hermesGet, hermesPatch, hermesPost, sseUrl } from "./hermes";
 
 export interface JuntaFila extends MeetingSummary {
   frente: string;
@@ -38,6 +38,10 @@ export const decidirSpec = (id: string, spec: string, accion: AccionSpec, texto?
 export const sacarSpecs = (id: string, project: string, meetingId: string) =>
   hermesPost<{ ok: boolean; encolada: boolean }>(at(id, `/juntas/${encodeURIComponent(project)}/${encodeURIComponent(meetingId)}/specs`));
 export const deshacerNota = (id: string, undoId: string) => hermesPost<{ ok: boolean; error?: string }>(at(id, `/nota/${encodeURIComponent(undoId)}/deshacer`));
+
+export const getPendientes = (id: string) => hermesGet<{ hoy: string; lista: Pendiente[] }>(at(id, "/pendientes"));
+export const addPendiente = (id: string, p: CambioPendiente) => hermesPost<Pendiente>(at(id, "/pendientes"), p);
+export const editPendiente = (id: string, pid: string, p: CambioPendiente) => hermesPatch<Pendiente>(at(id, `/pendientes/${encodeURIComponent(pid)}`), p);
 
 export function editVocabulario(id: string, change: { agregar?: string; quitar?: string; devolver?: Correccion }) {
   return hermesPost<{ ok: boolean; vocabulario: string[] }>(at(id, "/vocabulario"), change);

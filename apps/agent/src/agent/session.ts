@@ -32,6 +32,10 @@ import { apps } from "../conectores/index.js";
 import { soltarPermisos } from "../conectores/permisos.js";
 import { puenteDeApp } from "../conectores/puente.js";
 import { IMAGENES_TOOL, MOSTRAR_TOOL, imagenesMcp } from "../conectores/imagenes.js";
+import { FINANCE_TOOLS, tocaFinanzas } from "../finance/guard.js";
+import { FINANZAS_TOOL, finanzasMcp } from "../finance/agente.js";
+import { PENDIENTES_TOOL, pendientesMcp } from "../frentes/pendientes.js";
+import { getFrente } from "../frentes/store.js";
 import { SERVIDOR_TOOL, servidorMcp } from "../frentes/servidor.js";
 import { toolsApagadas } from "../nube/modo.js";
 import { CHAT_MAX_TURNS, chatToolDenial } from "./chat-session-policy.js";
@@ -259,6 +263,11 @@ export interface RunTurnResult {
  * sesión, resultado). Lo comparten el camino de una vuelta y la sesión viva:
  * los dos pintan lo mismo en la consola y en la Oficina.
  */
+/** De un agente privado, el registro de actividad (que se copia a la base) solo sabe que trabajó. */
+export function emitirTurno(frente: string | undefined, e: Parameters<typeof emit>[0]): void {
+  emit(getFrente(frente)?.privado ? { ...e, detail: undefined, private: true } : e);
+}
+
 export class TurnCollector {
   sdkSessionId?: string;
   finalText = "";
@@ -275,14 +284,22 @@ export class TurnCollector {
   /** Empezó otro bloque de texto (hubo un paso en medio): va en párrafo aparte. */
   private otroTexto = false;
 
-  constructor(private readonly opts: Pick<RunTurnOptions, "onDelta" | "onSession" | "onTool" | "onThinking" | "taskId">) {}
+  constructor(private readonly opts: Pick<RunTurnOptions, "onDelta" | "onSession" | "onTool" | "onThinking" | "taskId" | "frente" | "project">) {}
+
+  /** Desde que toca la plata, el registro de actividad (que se copia a la base) ya no lleva lo que dice. */
+  private plata = false;
+
+  private avisar(e: Parameters<typeof emit>[0]): void {
+    if (e.toolName && FINANCE_TOOLS.includes(e.toolName)) this.plata = true;
+    emitirTurno(this.opts.frente, this.plata || this.opts.project === "vida" ? { ...e, detail: undefined, private: true } : e);
+  }
 
   announce(sdkSessionId: string): void {
     this.sdkSessionId = sdkSessionId;
     if (this.announced === sdkSessionId) return;
     this.announced = sdkSessionId;
     this.opts.onSession?.(sdkSessionId);
-    emit({ kind: "session_start", sessionId: sdkSessionId, taskId: this.opts.taskId });
+    this.avisar({ kind: "session_start", sessionId: sdkSessionId, taskId: this.opts.taskId });
   }
 
   /** Procesa un mensaje; true = era el `result` que cierra el turno. */
@@ -322,14 +339,14 @@ export class TurnCollector {
             this.emitted = true;
             this.opts.onDelta?.(block.text as string);
           }
-          emit({ kind: "text", taskId, detail: (block.text as string).slice(0, 200) });
+          this.avisar({ kind: "text", taskId, detail: (block.text as string).slice(0, 200) });
         }
         if (block.type === "tool_use") {
           this.toolCalls += 1;
           this.emitted = true;
           setPresence("thinking", `${block.name}`);
           const input = (block.input ?? {}) as Record<string, unknown>;
-          emit({ kind: "tool_call", taskId, toolName: block.name as string, detail: JSON.stringify(input).slice(0, 300) });
+          this.avisar({ kind: "tool_call", taskId, toolName: block.name as string, detail: JSON.stringify(input).slice(0, 300) });
           this.opts.onTool?.({ name: block.name as string, target: toolTarget(input) });
         }
       }
@@ -340,7 +357,7 @@ export class TurnCollector {
       for (const block of Array.isArray(content) ? content : []) {
         if (block.type === "tool_result") {
           const raw = typeof block.content === "string" ? block.content : JSON.stringify(block.content ?? "");
-          emit({ kind: "tool_result", taskId, detail: raw.slice(0, 200) });
+          this.avisar({ kind: "tool_result", taskId, detail: raw.slice(0, 200) });
         }
       }
       return false;
@@ -413,6 +430,11 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
   const profile = profileOf(opts);
   const spec = profileSpec(profile);
   const servidor = opts.scope?.servidor;
+  const frente = getFrente(opts.frente);
+  const lleva = frente?.pendientes ? frente : undefined;
+  const plata = !!frente?.finanzas;
+  // Las imágenes se hacen en un servicio de afuera: un agente privado no las tiene.
+  const conImagenes = frente?.privado ? undefined : opts.frente;
   const apagadas = toolsApagadas(HERMES_TOOL_NAMES);
   const sinEstas = [...(opts.disallowedTools ?? []), ...apagadas];
   if (opts.frente) opts.signal?.addEventListener("abort", () => soltarPermisos(opts.frente!), { once: true });
@@ -438,15 +460,16 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
     ...(spec.builtinTools ? { tools: spec.builtinTools.filter((t) => !apagadas.includes(t)) } : {}),
     ...(p.resume ? { resume: p.resume } : {}),
     ...(p.abort ? { abortController: p.abort } : {}),
-    mcpServers: { ...sdkMcpServers(profile), ...(servidor ? { servidor: servidorMcp(servidor.frente, servidor.config) } : {}), ...(opts.frente ? { imagenes: imagenesMcp(opts.frente, opts.scope?.roots) } : {}), ...puentes },
-    allowedTools: [...sdkAllowedTools(profile), ...(servidor ? [SERVIDOR_TOOL] : []), ...(opts.frente ? [IMAGENES_TOOL, MOSTRAR_TOOL] : []), ...suyas.map((a) => `mcp__${a.id}`)],
+    mcpServers: { ...sdkMcpServers(profile), ...(servidor ? { servidor: servidorMcp(servidor.frente, servidor.config) } : {}), ...(lleva ? { pendientes: pendientesMcp(lleva) } : {}), ...(plata ? { finanzas: finanzasMcp() } : {}), ...(conImagenes ? { imagenes: imagenesMcp(conImagenes, opts.scope?.roots) } : {}), ...puentes },
+    allowedTools: [...sdkAllowedTools(profile), ...(servidor ? [SERVIDOR_TOOL] : []), ...(lleva ? [PENDIENTES_TOOL] : []), ...(plata ? [FINANZAS_TOOL] : []), ...(conImagenes ? [IMAGENES_TOOL, MOSTRAR_TOOL] : []), ...suyas.map((a) => `mcp__${a.id}`)],
     ...(sinEstas.length ? { disallowedTools: sinEstas } : {}),
     permissionMode: "default",
     canUseTool: async (toolName, input) => {
       const trace = p.trace;
       if (apagadas.includes(toolName)) return { behavior: "deny", message: "Eso no existe en la nube." };
       // Doble seguro: si una tool apagada llegara a pedirse, se niega aquí también.
-      if (opts.disallowedTools?.includes(toolName)) return { behavior: "deny", message: "Finanzas está bloqueada en el teléfono." };
+      if (opts.disallowedTools?.includes(toolName)) return { behavior: "deny", message: "Finanzas está bloqueada." };
+      if (opts.disallowedTools?.includes(FINANZAS_TOOL) && toolName === "Bash" && tocaFinanzas(String((input as { command?: unknown }).command ?? ""))) return { behavior: "deny", message: "Finanzas está bloqueada: sus archivos tampoco se leen." };
       // Chat: nada en segundo plano (un Bash de fondo abre un turno propio del
       // CLI y descuadra la sesión viva). El modelo recibe el motivo y cambia de plan.
       if (channelOf(opts) === "chat") {
@@ -459,7 +482,7 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
       if (toolName.startsWith(CHROME_PREFIX)) {
         const chrome = await ensureCdpChrome();
         if (!chrome.ok) {
-          emit({ kind: "error", taskId: opts.taskId, toolName, detail: chrome.error });
+          emitirTurno(opts.frente, { kind: "error", taskId: opts.taskId, toolName, detail: chrome.error });
           trace?.permission({ tool: toolName, decision: "denied", by: "chrome", text: chrome.error ?? "Chrome CDP no disponible" });
           return { behavior: "deny", message: chrome.error ?? "Chrome CDP no disponible" };
         }
@@ -467,7 +490,7 @@ function turnOptions(opts: RunTurnOptions, p: { systemPrompt: string; model: str
       }
       const verdict = checkTool(toolName, input as Record<string, unknown>);
       if (!verdict.allowed) {
-        emit({ kind: "error", taskId: opts.taskId, toolName, detail: `GUARDRAIL: ${verdict.reason}` });
+        emitirTurno(opts.frente, { kind: "error", taskId: opts.taskId, toolName, detail: `GUARDRAIL: ${verdict.reason}` });
         trace?.guardrail(toolName, verdict.reason ?? "Bloqueado por guardrail", input);
         return { behavior: "deny", message: verdict.reason ?? "Bloqueado por guardrail" };
       }
@@ -489,6 +512,12 @@ function liveChatEnabled(): boolean {
   return (process.env.HERMES_CHAT_SESSION || "").toLowerCase() !== "oneshot";
 }
 
+/** Lo que se ve en la presencia: el mensaje, o solo el nombre si el agente es privado. */
+const queHace = (o: RunTurnOptions): string => {
+  const f = getFrente(o.frente);
+  return f?.privado ? f.nombre : (o.userText ?? o.prompt).slice(0, 120);
+};
+
 export async function runAgentTurn(opts: RunTurnOptions): Promise<RunTurnResult> {
   const snap = await promptSnapshot(opts);
   const ctx: TurnContext = await buildTurnContext({ message: opts.userText ?? opts.prompt, focusSlug: opts.project, ledger: snap.ledger, onlyProjects: opts.scope?.projects });
@@ -500,7 +529,7 @@ export async function runAgentTurn(opts: RunTurnOptions): Promise<RunTurnResult>
   // viejos): varios comparten ese id, así que no se les da un proceso vivo
   // común; van de una vuelta como siempre.
   if (channelOf(opts) === "chat" && opts.clientSession && opts.clientSession !== "default" && liveChatEnabled()) {
-    setPresence("working", (opts.userText ?? opts.prompt).slice(0, 120));
+    setPresence("working", queHace(opts));
     try {
       const collector = new TurnCollector(opts);
       const spec: LiveChatSpec = {
@@ -545,7 +574,7 @@ async function runOneShot(
   let inventoryAsked = false;
   const collector = new TurnCollector(opts);
 
-  setPresence("working", opts.prompt.slice(0, 120));
+  setPresence("working", queHace(opts));
 
   const abort = new AbortController();
   if (opts.signal) {
@@ -585,7 +614,7 @@ async function runOneShot(
     }
     collector.isError = true;
     collector.finalText = collector.finalText || `Error ejecutando al agente: ${String(err).slice(0, 500)}`;
-    emit({ kind: "error", taskId: opts.taskId, detail: String(err).slice(0, 300) });
+    emitirTurno(opts.frente, { kind: "error", taskId: opts.taskId, detail: String(err).slice(0, 300) });
     trace?.error(`Error ejecutando al agente: ${String(err)}`);
   } finally {
     setPresence("idle");

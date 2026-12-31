@@ -15,7 +15,7 @@ export interface MensajeEnCola {
   /** Sin él, el modelo automático. */
   modelo?: string;
   /** De dónde se envió. Sin él, la Mac. Decide qué puede hacer el turno aunque corra más tarde. */
-  desde?: "telefono" | "telefono-finanzas";
+  desde?: "telefono" | "telefono-finanzas" | "mac-cerrada";
   ts: string;
 }
 

@@ -1,6 +1,8 @@
 import { tool } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import { moneyText } from "@hermes/shared";
 import { OWNER } from "../owner.js";
+import { debtPlanText, purchaseText } from "./debts.js";
 import { financeInsights, financeToday } from "./today.js";
 
 /**
@@ -46,5 +48,19 @@ export const FINANCE_TODAY_TOOLS = [
       `Úsala cuando pregunte «¿cuánto puedo gastar hoy?», «¿cómo voy hoy?» o por suscripciones/gastos chicos. Repite las cifras y el método tal cual; no recalcules ni redondees a su favor.`,
     {},
     async () => text(await financeTodayText()),
+  ),
+  tool(
+    "get_debt_plan",
+    `Deudas de ${OWNER}, en qué orden pagarlas, cuándo termina, qué pagos tiene pendientes y cuánto puede gastar al día hasta su próximo ingreso. ` +
+      `Úsala para «¿cuánto debo?», «¿qué pago ahora?», «¿cuándo salgo de deudas?» y antes de aconsejar un gasto grande. Repite las cifras tal cual.`,
+    {},
+    async () => text(await debtPlanText()),
+  ),
+  tool(
+    "check_purchase",
+    `Dice si una compra le cabe a ${OWNER} antes de hacerla. Úsala SIEMPRE que diga que quiere comprar, pedir o gastar en algo («¿me compro…?», «voy a pedir…»). ` +
+      `Da el veredicto y la razón en una o dos frases, sin sermón. No registra nada.`,
+    { what: z.string().describe("Qué quiere comprar"), amount: z.number().positive().describe("Precio en pesos") },
+    async ({ what, amount }) => text(await purchaseText(amount, what)),
   ),
 ];

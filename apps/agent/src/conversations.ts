@@ -12,6 +12,7 @@ import type { Adjunto, ChatSummary, FrenteCard, PasoProceso } from "@hermes/shar
 import { REPO_ROOT, env } from "./env.js";
 import { supabase } from "./supabase.js";
 import { embedBatch } from "./embeddings.js";
+import { esPrivada } from "./frentes/privado.js";
 
 export interface StoredMessage {
   role: "user" | "assistant";
@@ -56,7 +57,7 @@ export function mirrorMessages(
   msgs: StoredMessage[],
   chatId: string | null = null,
 ): void {
-  if (!supabase || msgs.length === 0) return;
+  if (!supabase || msgs.length === 0 || esPrivada(project)) return;
   const db = supabase;
   void (async () => {
     const vectors = await embedBatch(msgs.map((m) => m.content));

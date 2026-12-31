@@ -35,6 +35,7 @@ import type {
   VocabEntry,
   Wallet,
 } from "@hermes/shared";
+import { paseActual } from "./candado";
 import { desktopApp } from "./desktop";
 import { downloadText } from "./download";
 
@@ -105,7 +106,8 @@ export function getHermesKey(): string {
 
 function authHeaders(): Record<string, string> {
   const key = getHermesKey();
-  return key ? { Authorization: `Bearer ${key}` } : {};
+  const pase = paseActual()?.pase;
+  return { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(pase ? { "X-Hermes-Candado": pase } : {}) };
 }
 
 /** Esta página la sirve el Hermes del servidor: solo existen los agentes y la vista Nube (apps/agent/src/nube/modo.ts). */
@@ -121,12 +123,13 @@ export function hermesFetch(path: string, init?: RequestInit): Promise<Response>
   });
 }
 
-/** URL para EventSource: anexa ?key= porque SSE no admite headers. */
+/** URL para EventSource: la llave y el pase del candado van en ella porque SSE no admite headers. */
 export function sseUrl(path: string): string {
   const key = getHermesKey();
-  if (!key) return `${getHermesUrl()}${path}`;
-  const sep = path.includes("?") ? "&" : "?";
-  return `${getHermesUrl()}${path}${sep}key=${encodeURIComponent(key)}`;
+  const pase = path.startsWith("/frentes/") ? paseActual()?.pase : undefined;
+  const q = [...(key ? [`key=${encodeURIComponent(key)}`] : []), ...(pase ? [`candado=${encodeURIComponent(pase)}`] : [])].join("&");
+  if (!q) return `${getHermesUrl()}${path}`;
+  return `${getHermesUrl()}${path}${path.includes("?") ? "&" : "?"}${q}`;
 }
 
 /**

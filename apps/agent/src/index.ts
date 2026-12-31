@@ -220,6 +220,7 @@ import { listWallets, setWalletBalance, balancesToText } from "./finance/wallets
 import { filePlanStore, suggestPlan, validatePlanItems } from "./finance/plan.js";
 import { ingestNotifMovements, validateNotifMovements } from "./finance/notifications.js";
 import { financeGate, origenDe, turnoDesde } from "./finance/guard.js";
+import { finanzasCerradas, finanzasConCandado } from "./frentes/candado.js";
 import { loadHistory, recordBalance } from "./finance/history.js";
 import {
   createHabit,
@@ -382,6 +383,7 @@ app.use(
       "X-Hermes-Project",
       "X-Hermes-Resume",
       "X-Hermes-Front",
+      "X-Hermes-Candado",
     ],
   }),
 );
@@ -489,7 +491,7 @@ app.post("/v1/chat/completions", async (c) => {
   if (!lastUser && !adjuntos) return c.json({ error: "no user message" }, 400);
   if (adjuntos && isLocalMode()) return c.json({ error: "En modo avión no se pueden abrir adjuntos." }, 400);
   // De dónde escribe el dueño: solo va al prompt del turno; lo que se guarda es el texto tal cual.
-  const origen = turnoDesde(origenDe((h) => c.req.header(h)));
+  const origen = turnoDesde(origenDe((h) => c.req.header(h), finanzasCerradas(c)));
   const clientNote = [front?.note, origen.nota, adjuntos?.nota].filter(Boolean).join("\n") || null;
 
   // "new" = sesión fresca (tab nuevo); uuid = resume de esa sesión; sin
@@ -612,7 +614,7 @@ app.post("/v1/chat/completions", async (c) => {
     );
     // Aprendizaje: una revisión barata mira el turno y propone skills/perfil.
     // Va después de responder y en otro proceso: no toca este turno ni su caché.
-    reviewTurnInBackground({
+    if (!front?.frente.privado) reviewTurnInBackground({
       userText: lastUser,
       assistantText: assistantText || result.finalText,
       tools: toolsUsed,
@@ -719,7 +721,7 @@ app.post("/tasks", async (c) => {
   const { prompt } = await c.req.json<{ prompt?: string }>();
   if (!prompt) return c.json({ error: "prompt requerido" }, 400);
   // La voz del teléfono lanza tareas por aquí: mismo candado de finanzas que el chat.
-  const gate = financeGate((h) => c.req.header(h));
+  const gate = financeGate((h) => c.req.header(h), finanzasCerradas(c));
   const task = startTask(gate.note ? `${gate.note}\n\n${prompt}` : prompt, { disallowedTools: gate.disallowedTools });
   return c.json({ task_id: task.id, status: task.status });
 });
@@ -3057,7 +3059,7 @@ app.post("/tools/log_transaction", async (c) => {
   emit({
     kind: "tool_call",
     toolName: "log_transaction(voz)",
-    detail: `${confirmation}${res.deduped ? " (dedup)" : ""}`,
+    detail: finanzasConCandado() ? undefined : `${confirmation}${res.deduped ? " (dedup)" : ""}`,
   });
   return c.json({ ok: true, deduped: res.deduped, tx_id: res.tx.id, confirmation });
 });
@@ -3081,7 +3083,7 @@ app.post("/tools/set_wallet_balance", async (c) => {
   const w = await setWalletBalance(b.wallet, b.balance, b.currency);
   if (!w) return c.json({ ok: false, error: "sin Supabase" }, 500);
   const confirmation = `${w.name}: ${formatAmount(w.balance, w.currency)}.`;
-  emit({ kind: "tool_call", toolName: "set_wallet_balance(voz)", detail: confirmation });
+  emit({ kind: "tool_call", toolName: "set_wallet_balance(voz)", detail: finanzasConCandado() ? undefined : confirmation });
   return c.json({ ok: true, confirmation });
 });
 
@@ -3109,7 +3111,7 @@ app.post("/tools/correct_last_transaction", async (c) => {
   });
   if (!tx) return c.json({ ok: false, error: "no se pudo corregir" }, 500);
   const confirmation = `Corregida: ${formatAmount(tx.amount, tx.currency)} en ${tx.category}.`;
-  emit({ kind: "tool_call", toolName: "correct_last_transaction(voz)", detail: confirmation });
+  emit({ kind: "tool_call", toolName: "correct_last_transaction(voz)", detail: finanzasConCandado() ? undefined : confirmation });
   return c.json({ ok: true, confirmation });
 });
 

@@ -10,6 +10,7 @@ import { env } from "../env.js";
 import { supabase } from "../supabase.js";
 import { monthRange, todayBogota } from "../dates.js";
 import { applyToWallet, classify, classifyAll, findWallet, learnMerchant, mergeRemote, mutate, readLedger, rulesPending, sha1, type LedgerTx } from "./ledger.js";
+import { isTaxRow, syncTaxRows, taxFor } from "./gmf.js";
 import { markOwnTransfer } from "./own-transfers.js";
 
 // ── Transacciones ──────────────────────────────────────────────────────
@@ -85,8 +86,11 @@ export async function createTransaction(
         voided_at: null,
       };
       if (tx.source === "notification" && !markOwnTransfer(tx, l.transactions, env.OWNER_LEGAL_NAME)) classify(l, tx);
+      const tax = taxFor(tx, l.transactions);
+      if (tax) tx.tax = tax;
       l.transactions.push(tx);
       const wallet = applyToWallet(l, tx, 1);
+      if (tax) syncTaxRows(l);
       return { tx: { ...tx }, deduped: false, wallet: wallet && { ...wallet } };
     });
   } catch (e) {
@@ -128,6 +132,7 @@ export async function updateTransaction(
     if (!tx) return null;
     // Revierte el efecto viejo en la billetera y aplica el nuevo (cambio de monto, tipo o cuenta).
     if (!tx.voided_at) applyToWallet(l, tx, -1);
+    const was = `${tx.kind}|${tx.account}|${tx.currency}`;
     if (patch.amount !== undefined) tx.amount = Number(patch.amount);
     if (patch.currency !== undefined) tx.currency = patch.currency;
     // El formulario manda todos los campos: solo es una corrección si la categoría cambió.
@@ -139,8 +144,11 @@ export async function updateTransaction(
     if (patch.occurred_on !== undefined) tx.occurred_on = patch.occurred_on;
     if (patch.kind !== undefined) tx.kind = patch.kind;
     if (patch.account !== undefined) tx.account = patch.account;
+    // El 4x1000 es del envío real: partir el monto en dos no lo cambia, pasarlo a otra cuenta sí.
+    if (was !== `${tx.kind}|${tx.account}|${tx.currency}`) tx.tax = taxFor(tx, l.transactions) || undefined;
     tx.updated_at = new Date().toISOString();
     if (!tx.voided_at) applyToWallet(l, tx, 1);
+    syncTaxRows(l);
     return { ...tx };
   });
 }
@@ -153,6 +161,7 @@ export async function voidTransaction(id: number): Promise<boolean> {
     if (tx.voided_at) return true;
     applyToWallet(l, tx, -1);
     tx.voided_at = tx.updated_at = new Date().toISOString();
+    syncTaxRows(l);
     return true;
   });
 }
@@ -162,7 +171,7 @@ export async function getRecentTransaction(withinMinutes = 15): Promise<Transact
   const since = Date.now() - withinMinutes * 60_000;
   return (
     (await readLedger()).transactions
-      .filter((t) => !t.voided_at && Date.parse(t.created_at) >= since)
+      .filter((t) => !t.voided_at && !isTaxRow(t) && Date.parse(t.created_at) >= since)
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)[0] ?? null
   );
 }

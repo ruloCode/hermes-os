@@ -29,6 +29,13 @@ export function namesOwner(note: string | null | undefined, legalName: string): 
   return words.length >= 2;
 }
 
+/**
+ * Quien deposita en pesos los dólares que el dueño convierte en Ontop. Bamboo se
+ * confirmó el 30-dic-2026: sus depósitos llegan segundos después del aviso de
+ * Ontop. (Pexto, el anterior, lo reconoce el teléfono en core/BankParser.)
+ */
+const CONVERTERS = /^De bamboo payment\b/i;
+
 const PAIR_MS = 5 * 60_000;
 const DEFAULTS = new Set(["otros", "otros_ingreso"]);
 /** Sin pareja aún; una mitad ya reconocida por el nombre sigue esperando la otra. */
@@ -56,7 +63,8 @@ export function findPair(tx: LedgerTx, all: readonly LedgerTx[]): LedgerTx | nul
 /** Marca como transferencia un movimiento recién llegado (y su otra mitad, si está). */
 export function markOwnTransfer(tx: LedgerTx, all: readonly LedgerTx[], legalName: string): boolean {
   const pair = findPair(tx, all);
-  if (!pair && tx.category !== TRANSFER_CATEGORY && !(DEFAULTS.has(tx.category) && namesOwner(tx.note, legalName))) return false;
+  const own = DEFAULTS.has(tx.category) && (namesOwner(tx.note, legalName) || (tx.kind === "income" && CONVERTERS.test(tx.note ?? "")));
+  if (!pair && tx.category !== TRANSFER_CATEGORY && !own) return false;
   tx.category = TRANSFER_CATEGORY;
   if (pair) {
     pair.category = TRANSFER_CATEGORY;

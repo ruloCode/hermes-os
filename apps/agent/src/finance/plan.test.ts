@@ -156,14 +156,14 @@ describe("transferencias entre cuentas propias", () => {
   });
 });
 
-import { FINANCE_TOOLS, financeGate, origenDe, turnoDesde } from "./guard.js";
+import { FINANCE_TOOLS, financeGate, origenDe, tocaFinanzas, turnoDesde } from "./guard.js";
 
 describe("candado de finanzas desde el teléfono", () => {
   const h = (o: Record<string, string>) => (k: string) => o[k];
   it("teléfono sin huella: las tools de finanzas no existen en el turno", () => {
     const g = financeGate(h({ "X-Hermes-Client": "phone" }));
     assert.equal(g.locked, true);
-    assert.deepEqual(g.disallowedTools, FINANCE_TOOLS);
+    assert.ok(FINANCE_TOOLS.every((t) => g.disallowedTools.includes(t)));
     assert.ok(g.disallowedTools.includes("mcp__hermes__get_balance"));
     assert.match(g.note ?? "", /huella/);
   });
@@ -177,13 +177,25 @@ describe("candado de finanzas desde el teléfono", () => {
     assert.equal(origenDe(h({ "X-Hermes-Finance": "unlocked" })), undefined);
     const cerrado = de({ "X-Hermes-Client": "phone" });
     assert.equal(cerrado.client, "phone");
-    assert.deepEqual(cerrado.disallowedTools, FINANCE_TOOLS);
+    assert.ok(FINANCE_TOOLS.every((t) => cerrado.disallowedTools.includes(t)));
     assert.match(cerrado.nota ?? "", /TELÉFONO[^]*huella/);
     const abierto = de({ "X-Hermes-Client": "phone", "X-Hermes-Finance": "unlocked" });
     assert.deepEqual(abierto.disallowedTools, []);
     assert.doesNotMatch(abierto.nota ?? "", /BLOQUEADA/);
   });
-  it("desde la Mac no cambia nada", () => {
+  it("con el candado puesto, la Mac tampoco tiene la plata ni sus archivos", () => {
+    const t = turnoDesde(origenDe(h({}), true));
+    assert.equal(t.client, "web");
+    assert.ok(FINANCE_TOOLS.every((x) => t.disallowedTools.includes(x)));
+    assert.ok(t.disallowedTools.some((x) => /^Read\(\/\/.*finance\/\*\*\)$/.test(x)));
+    assert.match(t.nota ?? "", /clave/);
+    assert.equal(financeGate(h({}), true).locked, true);
+    // Decir que es el teléfono con huella no abre si el candado sigue cerrado.
+    assert.equal(origenDe(h({ "X-Hermes-Client": "phone", "X-Hermes-Finance": "unlocked" }), true), "telefono");
+    for (const c of ["cat ~/.hermes-os/finance/ledger.json", "cd ~/.hermes-os; ls", "ls ~/.hermes-os/privado"]) assert.equal(tocaFinanzas(c), true, c);
+    for (const c of ["ls ~/dev", "git log --oneline", "cat src/finance/guard.ts", "cat ~/.hermes-os/privado/salud/historia.md"]) assert.equal(tocaFinanzas(c), false, c);
+  });
+  it("desde la Mac sin candado no cambia nada", () => {
     const g = financeGate(h({}));
     assert.equal(g.locked, false);
     assert.deepEqual(g.disallowedTools, []);

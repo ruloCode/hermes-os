@@ -14,6 +14,7 @@ import { postToFrente } from "../frentes/conversation.js";
 import { finishDictation } from "../frentes/dictation.js";
 import { archivarNota, quitarNota } from "../frentes/nota-archivo.js";
 import { NOTAS_PATH, crearNotas, proponerLugar, type Nota } from "../frentes/notas.js";
+import { avisarPendientes } from "../frentes/pendientes.js";
 import { getFrente, loadFrentes, readJson, writeJson } from "../frentes/store.js";
 import { registerJob } from "../jobs.js";
 import { listLiveMeetings } from "../meetings/live.js";
@@ -137,5 +138,6 @@ export function registerAhoraJobs(): void {
   registerJob("notas-rapidas", 60_000, () => notas.asentar(), (n) => (n ? `${n} a la agenda` : null));
   if (process.env.HERMES_JOBS === "off") return;
   phoneLink.aplazarCon((n) => resumen.aplazar(n));
+  registerJob("pendientes-de-agentes", 10 * 60_000, () => avisarPendientes((n) => phoneLink.notify({ ...n, source: "agent" })), (n) => (n ? `${n} al resumen` : null));
   registerJob("phone-resumen", 60_000, () => resumen.vuelta(), (r) => r);
 }

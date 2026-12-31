@@ -92,6 +92,8 @@ export const env = {
     .filter(Boolean),
   // Nombre completo como lo escribe el banco: reconoce los envíos entre tus propias cuentas.
   OWNER_LEGAL_NAME: process.env.HERMES_OWNER_LEGAL_NAME || "",
+  // Cuentas marcadas como exentas del 4x1000 ("nu,nequi"): no se les resta.
+  GMF_EXEMPT: (process.env.HERMES_GMF_EXENTAS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean),
   // Dashboard: calendario (URL iCal SECRETA de Google Calendar) y clima
   // (Open-Meteo sin API key; defaults: Medellín).
   GOOGLE_CALENDAR_ICS_URL: process.env.GOOGLE_CALENDAR_ICS_URL || "",

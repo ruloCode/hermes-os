@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { env } from "../env.js";
+import { PRIVADO_DIR } from "../frentes/privado.js";
 
 /**
  * Guardrail canUseTool: las tareas disparadas por voz/chat corren SIN humano
@@ -28,6 +29,7 @@ const ALLOWED_WRITE_ROOTS = [
   env.VAULT_PATH,
   resolve(HOME, "dev"),
   resolve(HOME, "Documents"),
+  PRIVADO_DIR,
 ].filter(Boolean);
 
 function pathAllowed(p: string): boolean {
